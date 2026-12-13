@@ -459,6 +459,8 @@ namespace HomeMusicSetup
         private ModernToggle _tglSmtp;
         private TextBox _txtSmtpUser;
         private TextBox _txtSmtpPass;
+        private ModernButton _btnTestSmtp;
+        private Label _lblSmtpHint;
         private ModernToggle _tglDiscord;
         private TextBox _txtDiscordId;
 
@@ -473,6 +475,10 @@ namespace HomeMusicSetup
         // Done (Page 4)
         private Label _lblDoneCreds;
         private Label _lblDoneLan;
+        private ModernButton _btnCopyPass;
+        private ModernButton _btnCopyUrls;
+        private string _effectiveAdminUser = "";
+        private string _effectiveAdminPass = "";
 
         // State
         private bool _busy;
@@ -860,61 +866,83 @@ namespace HomeMusicSetup
 
             // Card A: Gmail SMTP
             RoundPanel cardSmtp = new RoundPanel();
-            cardSmtp.Location = new Point(28, 96);
-            cardSmtp.Size = new Size(574, 166);
+            cardSmtp.Location = new Point(28, 92);
+            cardSmtp.Size = new Size(574, 190);
             p.Controls.Add(cardSmtp);
 
             _tglSmtp = new ModernToggle();
-            _tglSmtp.Location = new Point(16, 16);
+            _tglSmtp.Location = new Point(16, 14);
             cardSmtp.Controls.Add(_tglSmtp);
 
             Label lSmtp = new Label();
             lSmtp.Text = "Вход по одноразовому коду на почту (Gmail)";
             lSmtp.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
             lSmtp.ForeColor = Theme.TextPrimary;
-            lSmtp.Location = new Point(70, 16);
-            lSmtp.Size = new Size(324, 24);
+            lSmtp.Location = new Point(70, 14);
+            lSmtp.Size = new Size(310, 24);
             lSmtp.Cursor = Cursors.Hand;
             lSmtp.Click += delegate { _tglSmtp.Checked = !_tglSmtp.Checked; };
             cardSmtp.Controls.Add(lSmtp);
 
             LinkLabel lnkGmail = new LinkLabel();
-            lnkGmail.Text = "Как получить пароль? ↗";
+            lnkGmail.Text = "Создать пароль прилож. ↗";
             lnkGmail.LinkColor = Theme.Accent;
             lnkGmail.ActiveLinkColor = Color.White;
             lnkGmail.TextAlign = ContentAlignment.MiddleRight;
-            lnkGmail.Location = new Point(396, 16);
-            lnkGmail.Size = new Size(162, 22);
+            lnkGmail.Location = new Point(382, 14);
+            lnkGmail.Size = new Size(176, 22);
             lnkGmail.Click += delegate { ShowGmailHelp(); };
             cardSmtp.Controls.Add(lnkGmail);
 
             Label lMail = new Label();
             lMail.Text = "Почта Gmail:";
             lMail.ForeColor = Theme.TextMuted;
-            lMail.Location = new Point(16, 64);
+            lMail.Location = new Point(16, 59);
             lMail.Size = new Size(135, 22);
             cardSmtp.Controls.Add(lMail);
-            CreateRoundedInput(cardSmtp, 156, 57, 400, "", out _txtSmtpUser);
+            CreateRoundedInput(cardSmtp, 156, 52, 402, "", out _txtSmtpUser);
 
             Label lAppPwd = new Label();
             lAppPwd.Text = "Пароль прилож.:";
             lAppPwd.ForeColor = Theme.TextMuted;
-            lAppPwd.Location = new Point(16, 112);
+            lAppPwd.Location = new Point(16, 105);
             lAppPwd.Size = new Size(135, 22);
             cardSmtp.Controls.Add(lAppPwd);
-            CreateRoundedInput(cardSmtp, 156, 105, 400, "", out _txtSmtpPass);
+            CreateRoundedInput(cardSmtp, 156, 98, 280, "", out _txtSmtpPass);
+
+            _btnTestSmtp = new ModernButton();
+            _btnTestSmtp.Text = "Проверить";
+            _btnTestSmtp.Location = new Point(446, 98);
+            _btnTestSmtp.Size = new Size(112, 34);
+            _btnTestSmtp.Enabled = false;
+            _btnTestSmtp.Click += delegate { if (!_busy) TestGmailButtonAsync(); };
+            cardSmtp.Controls.Add(_btnTestSmtp);
+
+            _lblSmtpHint = new Label();
+            _lblSmtpHint.Text = "Нужен 16-буквенный пароль приложения Google (обычный пароль от почты не подойдёт)";
+            _lblSmtpHint.Font = new Font("Segoe UI", 8.5f);
+            _lblSmtpHint.ForeColor = Theme.TextMuted;
+            _lblSmtpHint.Location = new Point(16, 144);
+            _lblSmtpHint.Size = new Size(542, 34);
+            cardSmtp.Controls.Add(_lblSmtpHint);
 
             _tglSmtp.CheckedChanged += delegate
             {
                 _txtSmtpUser.Enabled = _tglSmtp.Checked;
                 _txtSmtpPass.Enabled = _tglSmtp.Checked;
+                _btnTestSmtp.Enabled = _tglSmtp.Checked;
+                if (!_tglSmtp.Checked)
+                {
+                    _lblSmtpHint.Text = "Нужен 16-буквенный пароль приложения Google (обычный пароль от почты не подойдёт)";
+                    _lblSmtpHint.ForeColor = Theme.TextMuted;
+                }
             };
             _txtSmtpUser.Enabled = false;
             _txtSmtpPass.Enabled = false;
 
             // Card B: Discord RPC
             RoundPanel cardDisc = new RoundPanel();
-            cardDisc.Location = new Point(28, 280);
+            cardDisc.Location = new Point(28, 300);
             cardDisc.Size = new Size(574, 122);
             p.Controls.Add(cardDisc);
 
@@ -1060,12 +1088,19 @@ namespace HomeMusicSetup
             _lblDoneLan.Size = new Size(542, 24);
             cardInfo.Controls.Add(_lblDoneLan);
 
-            ModernButton btnCopy = new ModernButton();
-            btnCopy.Text = "Скопировать логин и адреса";
-            btnCopy.Location = new Point(16, 128);
-            btnCopy.Size = new Size(230, 34);
-            btnCopy.Click += delegate { CopySavedSummary(btnCopy); };
-            cardInfo.Controls.Add(btnCopy);
+            _btnCopyPass = new ModernButton();
+            _btnCopyPass.Text = "Скопировать пароль";
+            _btnCopyPass.Location = new Point(16, 128);
+            _btnCopyPass.Size = new Size(206, 34);
+            _btnCopyPass.Click += delegate { CopyAdminPassword(_btnCopyPass); };
+            cardInfo.Controls.Add(_btnCopyPass);
+
+            _btnCopyUrls = new ModernButton();
+            _btnCopyUrls.Text = "Скопировать адреса";
+            _btnCopyUrls.Location = new Point(234, 128);
+            _btnCopyUrls.Size = new Size(206, 34);
+            _btnCopyUrls.Click += delegate { CopyServerUrls(_btnCopyUrls); };
+            cardInfo.Controls.Add(_btnCopyUrls);
 
             RoundPanel cardNext = new RoundPanel();
             cardNext.Location = new Point(28, 290);
@@ -1144,7 +1179,7 @@ namespace HomeMusicSetup
             }
         }
 
-        private void OnNextClicked(object sender, EventArgs e)
+        private async void OnNextClicked(object sender, EventArgs e)
         {
             if (_busy) return;
             if (_stepIndex == 0)
@@ -1169,21 +1204,109 @@ namespace HomeMusicSetup
             }
             else if (_stepIndex == 2)
             {
-                if (_tglSmtp.Checked && (string.IsNullOrWhiteSpace(_txtSmtpUser.Text) || string.IsNullOrWhiteSpace(_txtSmtpPass.Text)))
-                {
-                    MessageBox.Show("Заполните почту Gmail и пароль приложения или выключите переключатель.", "HomeMusic", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
                 if (_tglDiscord.Checked && string.IsNullOrWhiteSpace(_txtDiscordId.Text))
                 {
                     MessageBox.Show("Вставьте Discord Application ID или выключите переключатель.", "HomeMusic", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
+                }
+                if (_tglSmtp.Checked)
+                {
+                    string u = _txtSmtpUser.Text.Trim();
+                    string pass = (_txtSmtpPass.Text ?? "").Replace(" ", "").Trim();
+                    if (string.IsNullOrEmpty(u) || string.IsNullOrEmpty(pass))
+                    {
+                        MessageBox.Show("Заполните почту Gmail и 16-буквенный пароль приложения или выключите переключатель.", "HomeMusic", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+
+                    _busy = true;
+                    _btnNext.Enabled = false;
+                    _btnBack.Enabled = false;
+                    _btnTestSmtp.Enabled = false;
+                    _btnNext.Text = "Проверка Gmail...";
+                    _lblSmtpHint.Text = "Проверяю подключение к smtp.gmail.com...";
+                    _lblSmtpHint.ForeColor = Theme.TextMuted;
+
+                    string smtpErr = "";
+                    bool ok = await Task.Run(delegate { return VerifyGmailSmtp(u, pass, out smtpErr); });
+
+                    _busy = false;
+                    _btnNext.Text = "Установить →";
+                    _btnNext.Enabled = true;
+                    _btnBack.Enabled = true;
+                    _btnTestSmtp.Enabled = _tglSmtp.Checked;
+
+                    if (!ok)
+                    {
+                        if (smtpErr.StartsWith("AUTH_REJECTED:"))
+                        {
+                            _lblSmtpHint.Text = "✗ Gmail отклонил пароль. Нужен 16-буквенный пароль приложения (myaccount.google.com/apppasswords).";
+                            _lblSmtpHint.ForeColor = Theme.Warn;
+                            DialogResult openHelp = MessageBox.Show(
+                                "Gmail не принял логин или пароль!\n\n" +
+                                "Обычный пароль от почты Gmail НЕ работает в сторонних приложениях.\n" +
+                                "Нужен специальный 16-буквенный «Пароль приложения» Google:\n" +
+                                "1) Включите двухэтапную проверку Google\n" +
+                                "2) Создайте пароль на странице App Passwords и вставьте 16 букв.\n\n" +
+                                "Открыть страницу создания пароля приложения сейчас?",
+                                "Ошибка входа в Gmail SMTP", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                            if (openHelp == DialogResult.Yes) Process.Start(new ProcessStartInfo(AppPasswordsUrl) { UseShellExecute = true });
+                            return;
+                        }
+                        _lblSmtpHint.Text = "Не удалось проверить Gmail: " + smtpErr;
+                        _lblSmtpHint.ForeColor = Theme.Warn;
+                        DialogResult cont = MessageBox.Show(
+                            "Не удалось проверить подключение к smtp.gmail.com:\n" + smtpErr + "\n\nПродолжить установку с этими данными?",
+                            "Проверка Gmail", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                        if (cont != DialogResult.Yes) return;
+                    }
+                    else
+                    {
+                        _lblSmtpHint.Text = "✓ Вход в Gmail SMTP проверен и работает!";
+                        _lblSmtpHint.ForeColor = Theme.Accent;
+                    }
                 }
                 StartInstallAsync();
             }
             else if (_stepIndex == 4)
             {
                 Close();
+            }
+        }
+
+        private async void TestGmailButtonAsync()
+        {
+            string u = _txtSmtpUser.Text.Trim();
+            string pass = (_txtSmtpPass.Text ?? "").Replace(" ", "").Trim();
+            if (string.IsNullOrEmpty(u) || string.IsNullOrEmpty(pass))
+            {
+                _lblSmtpHint.Text = "Введите адрес Gmail и 16-буквенный пароль приложения.";
+                _lblSmtpHint.ForeColor = Theme.Warn;
+                return;
+            }
+            _btnTestSmtp.Enabled = false;
+            _btnTestSmtp.Text = "Проверка...";
+            _lblSmtpHint.Text = "Подключаюсь к smtp.gmail.com...";
+            _lblSmtpHint.ForeColor = Theme.TextMuted;
+            string err = "";
+            bool ok = await Task.Run(delegate { return VerifyGmailSmtp(u, pass, out err); });
+            if (IsDisposed) return;
+            _btnTestSmtp.Text = "Проверить";
+            _btnTestSmtp.Enabled = _tglSmtp.Checked;
+            if (ok)
+            {
+                _lblSmtpHint.Text = "✓ Отлично! Gmail принял пароль приложения — отправка кодов будет работать.";
+                _lblSmtpHint.ForeColor = Theme.Accent;
+            }
+            else if (err.StartsWith("AUTH_REJECTED:"))
+            {
+                _lblSmtpHint.Text = "✗ Gmail отклонил пароль (код 535). Используйте 16-буквенный «Пароль приложения», не обычный пароль.";
+                _lblSmtpHint.ForeColor = Theme.Warn;
+            }
+            else
+            {
+                _lblSmtpHint.Text = "✗ Ошибка подключения к Gmail: " + err;
+                _lblSmtpHint.ForeColor = Theme.Warn;
             }
         }
 
@@ -1550,6 +1673,7 @@ namespace HomeMusicSetup
             bool createShortcut = _tglShortcut.Checked;
             bool openFirewall = _tglFirewall.Checked;
             bool fastSkipDocker = _cardFastMode.Visible && _tglFastMode.Checked;
+            bool envExistedBefore = File.Exists(Path.Combine(serverDir, ".env"));
 
             _busy = true;
             _txtLog.Clear();
@@ -1607,7 +1731,7 @@ namespace HomeMusicSetup
                     string installPs = Path.Combine(payloadDir, @"scripts\install-server.ps1");
                     if (!File.Exists(installPs)) installPs = Path.Combine(payloadDir, "install-server.ps1");
 
-                    bool envExisted = File.Exists(Path.Combine(serverDir, ".env"));
+                    bool envExisted = envExistedBefore;
                     StringBuilder script = new StringBuilder();
                     script.AppendLine("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8");
                     script.Append("$p = @{ ServerDir = ").Append(PsQuote(serverDir));
@@ -1698,11 +1822,16 @@ namespace HomeMusicSetup
                 SetInstallStage(4, 100, "Готово!");
 
                 string lanIp = GetLocalLanIp();
-                bool envHadBefore = File.Exists(Path.Combine(serverDir, ".env"));
+                string envFilePath = Path.Combine(serverDir, ".env");
+                _effectiveAdminUser = envExistedBefore ? (ReadEnvValue(envFilePath, "NAVIDROME_ADMIN_USER") ?? adminUser) : adminUser;
+                _effectiveAdminPass = envExistedBefore ? (ReadEnvValue(envFilePath, "NAVIDROME_ADMIN_PASSWORD") ?? adminPass) : adminPass;
+                _btnCopyPass.Text = "Скопировать пароль";
+                _btnCopyUrls.Text = "Скопировать адреса";
+
                 _lblDoneCreds.Text = string.Format(
                     "Папка сервера: {0}\r\nПапка музыки: {1}\r\nЛогин Navidrome: {2}   |   Пароль: {3}{4}",
-                    serverDir, musicDir, adminUser, adminPass,
-                    envHadBefore ? " (при первом создании)" : "");
+                    serverDir, musicDir, _effectiveAdminUser, _effectiveAdminPass,
+                    envExistedBefore ? " (из .env)" : "");
                 _lblDoneLan.Text = !string.IsNullOrEmpty(lanIp)
                     ? string.Format("Для телефона (Android APK): http://{0}:4533 и http://{0}:8080", lanIp)
                     : "Адреса на ПК: http://localhost:4533 и http://localhost:8080";
@@ -1736,7 +1865,7 @@ namespace HomeMusicSetup
 
             string cacheRoot = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                @"HomeMusicSetup\payload\v0.1.2");
+                @"HomeMusicSetup\payload\v0.1.3");
             if (HasLocalPayload(cacheRoot)) return cacheRoot;
 
             string tmpZip = Path.Combine(Path.GetTempPath(), "HomeMusic-Desktop-v0.1_" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".zip");
@@ -1809,12 +1938,17 @@ namespace HomeMusicSetup
             }
         }
 
-        private void CopySavedSummary(ModernButton btn)
+        private void CopyAdminPassword(ModernButton btn)
+        {
+            string pwd = !string.IsNullOrEmpty(_effectiveAdminPass) ? _effectiveAdminPass : _txtAdminPass.Text;
+            Clipboard.SetText(pwd);
+            btn.Text = "Пароль скопирован ✓";
+        }
+
+        private void CopyServerUrls(ModernButton btn)
         {
             string lan = GetLocalLanIp();
             StringBuilder sb = new StringBuilder();
-            sb.AppendLine("HomeMusic Admin Login: " + _txtAdminUser.Text.Trim());
-            sb.AppendLine("HomeMusic Admin Password: " + _txtAdminPass.Text);
             sb.AppendLine("Navidrome: http://localhost:4533");
             sb.AppendLine("Hub: http://localhost:8080");
             if (!string.IsNullOrEmpty(lan))
@@ -1822,7 +1956,139 @@ namespace HomeMusicSetup
                 sb.AppendLine(string.Format("Android LAN: http://{0}:4533 | http://{0}:8080", lan));
             }
             Clipboard.SetText(sb.ToString());
-            btn.Text = "Скопировано ✓";
+            btn.Text = "Адреса скопированы ✓";
+        }
+
+        private static string ReadEnvValue(string envPath, string key)
+        {
+            try
+            {
+                if (!File.Exists(envPath)) return null;
+                string prefix = key + "=";
+                foreach (string rawLine in File.ReadAllLines(envPath, Encoding.UTF8))
+                {
+                    string line = rawLine.Trim();
+                    if (line.StartsWith(prefix, StringComparison.Ordinal))
+                    {
+                        string v = line.Substring(prefix.Length).Trim();
+                        return string.IsNullOrEmpty(v) ? null : v;
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return null;
+        }
+
+        private static bool VerifyGmailSmtp(string user, string appPass, out string reason)
+        {
+            reason = "";
+            try
+            {
+                using (TcpClient tcp = new TcpClient())
+                {
+                    IAsyncResult ar = tcp.BeginConnect("smtp.gmail.com", 587, null, null);
+                    if (!ar.AsyncWaitHandle.WaitOne(5000, false))
+                    {
+                        reason = "TIMEOUT: нет ответа от smtp.gmail.com:587";
+                        return false;
+                    }
+                    tcp.EndConnect(ar);
+                    tcp.ReceiveTimeout = 6000;
+                    tcp.SendTimeout = 6000;
+
+                    NetworkStream ns = tcp.GetStream();
+                    if (!ReadSmtpReply(ns).StartsWith("220"))
+                    {
+                        reason = "Неожиданное приветствие smtp.gmail.com";
+                        return false;
+                    }
+                    SendSmtpLine(ns, "EHLO localhost");
+                    if (!ReadSmtpReply(ns).StartsWith("250"))
+                    {
+                        reason = "Ошибка EHLO";
+                        return false;
+                    }
+                    SendSmtpLine(ns, "STARTTLS");
+                    if (!ReadSmtpReply(ns).StartsWith("220"))
+                    {
+                        reason = "Сервер не принял STARTTLS";
+                        return false;
+                    }
+
+                    using (System.Net.Security.SslStream ssl = new System.Net.Security.SslStream(ns, false))
+                    {
+                        ssl.AuthenticateAsClient("smtp.gmail.com");
+                        SendSmtpLine(ssl, "EHLO localhost");
+                        if (!ReadSmtpReply(ssl).StartsWith("250"))
+                        {
+                            reason = "Ошибка TLS EHLO";
+                            return false;
+                        }
+                        SendSmtpLine(ssl, "AUTH LOGIN");
+                        if (!ReadSmtpReply(ssl).StartsWith("334"))
+                        {
+                            reason = "Ошибка AUTH LOGIN";
+                            return false;
+                        }
+                        SendSmtpLine(ssl, Convert.ToBase64String(Encoding.UTF8.GetBytes(user)));
+                        if (!ReadSmtpReply(ssl).StartsWith("334"))
+                        {
+                            reason = "AUTH_REJECTED: неверный логин Gmail";
+                            return false;
+                        }
+                        SendSmtpLine(ssl, Convert.ToBase64String(Encoding.UTF8.GetBytes(appPass)));
+                        string authReply = ReadSmtpReply(ssl);
+                        try { SendSmtpLine(ssl, "QUIT"); } catch { }
+                        if (authReply.StartsWith("235"))
+                        {
+                            return true;
+                        }
+                        reason = "AUTH_REJECTED: " + authReply;
+                        return false;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                reason = ex.Message;
+                return false;
+            }
+        }
+
+        private static void SendSmtpLine(Stream s, string cmd)
+        {
+            byte[] data = Encoding.ASCII.GetBytes(cmd + "\r\n");
+            s.Write(data, 0, data.Length);
+            s.Flush();
+        }
+
+        private static string ReadSmtpReply(Stream s)
+        {
+            StringBuilder full = new StringBuilder();
+            StringBuilder line = new StringBuilder();
+            string last = "";
+            int b;
+            while ((b = s.ReadByte()) != -1)
+            {
+                if (b == '\r') continue;
+                if (b == '\n')
+                {
+                    last = line.ToString();
+                    full.AppendLine(last);
+                    line.Length = 0;
+                    if (last.Length >= 4 && char.IsDigit(last[0]) && char.IsDigit(last[1]) && char.IsDigit(last[2]) && last[3] == ' ')
+                    {
+                        break;
+                    }
+                }
+                else
+                {
+                    line.Append((char)b);
+                }
+            }
+            return string.IsNullOrEmpty(last) ? line.ToString() : last;
         }
 
         private void BrowseFolder(TextBox target, string desc)

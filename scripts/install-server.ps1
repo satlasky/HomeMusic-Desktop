@@ -93,10 +93,11 @@ if (-not (Test-Path $envPath)) {
 
     if (-not [string]::IsNullOrWhiteSpace($SmtpUser) -and -not [string]::IsNullOrWhiteSpace($SmtpPassword)) {
         $cleanPass = ($SmtpPassword -replace '\s+', '') -replace '\$', '$$$$'
-        $envText = $envText -replace '(?m)^SMTP_HOST=.*$', "SMTP_HOST=$SmtpHost"
-        $envText = $envText -replace '(?m)^SMTP_PORT=.*$', "SMTP_PORT=$SmtpPort"
-        $envText = $envText -replace '(?m)^SMTP_USER=.*$', "SMTP_USER=$SmtpUser"
-        $envText = $envText -replace '(?m)^SMTP_PASSWORD=.*$', "SMTP_PASSWORD=$cleanPass"
+        $envText = $envText -replace '(?m)^SMTP_HOST=[^\r\n]*', "SMTP_HOST=$SmtpHost"
+        $envText = $envText -replace '(?m)^SMTP_PORT=[^\r\n]*', "SMTP_PORT=$SmtpPort"
+        $envText = $envText -replace '(?m)^SMTP_USER=[^\r\n]*', "SMTP_USER=$SmtpUser"
+        $envText = $envText -replace '(?m)^SMTP_PASSWORD=[^\r\n]*', "SMTP_PASSWORD=$cleanPass"
+        $envText = $envText -replace '(?m)^SMTP_FROM=[^\r\n]*', "SMTP_FROM=$SmtpUser"
     }
 
     [System.IO.File]::WriteAllText($envPath, $envText, (New-Object System.Text.UTF8Encoding($false)))
@@ -105,10 +106,11 @@ if (-not (Test-Path $envPath)) {
     $envText = [System.IO.File]::ReadAllText($envPath)
     if ($UpdateSmtp -and -not [string]::IsNullOrWhiteSpace($SmtpUser) -and -not [string]::IsNullOrWhiteSpace($SmtpPassword)) {
         $cleanPass = ($SmtpPassword -replace '\s+', '') -replace '\$', '$$$$'
-        $envText = $envText -replace '(?m)^SMTP_HOST=.*$', "SMTP_HOST=$SmtpHost"
-        $envText = $envText -replace '(?m)^SMTP_PORT=.*$', "SMTP_PORT=$SmtpPort"
-        $envText = $envText -replace '(?m)^SMTP_USER=.*$', "SMTP_USER=$SmtpUser"
-        $envText = $envText -replace '(?m)^SMTP_PASSWORD=.*$', "SMTP_PASSWORD=$cleanPass"
+        $envText = $envText -replace '(?m)^SMTP_HOST=[^\r\n]*', "SMTP_HOST=$SmtpHost"
+        $envText = $envText -replace '(?m)^SMTP_PORT=[^\r\n]*', "SMTP_PORT=$SmtpPort"
+        $envText = $envText -replace '(?m)^SMTP_USER=[^\r\n]*', "SMTP_USER=$SmtpUser"
+        $envText = $envText -replace '(?m)^SMTP_PASSWORD=[^\r\n]*', "SMTP_PASSWORD=$cleanPass"
+        $envText = $envText -replace '(?m)^SMTP_FROM=[^\r\n]*', "SMTP_FROM=$SmtpUser"
         [System.IO.File]::WriteAllText($envPath, $envText, (New-Object System.Text.UTF8Encoding($false)))
         $smtpUpdated = $true
         Write-Host "Обновлены SMTP-настройки в .env для $SmtpUser."
@@ -140,7 +142,7 @@ try {
         Write-Host 'Контейнеры сервера уже работают — долгая пересборка Docker пропущена.'
         if ($smtpUpdated) {
             Write-Host 'Применяю новые настройки почты к контейнеру hub...'
-            & $dockerExe compose up -d hub
+            & $dockerExe compose up -d --force-recreate --no-deps hub
             if ($LASTEXITCODE -ne 0) { throw 'Ошибка перезапуска hub.' }
         }
     } else {
