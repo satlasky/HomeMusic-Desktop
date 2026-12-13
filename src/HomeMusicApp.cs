@@ -184,12 +184,16 @@ namespace HomeMusicApp
         private readonly AutoResetEvent _signal = new AutoResetEvent(false);
         private readonly ConcurrentDictionary<string, string> _coverCache = new ConcurrentDictionary<string, string>();
         private readonly ConcurrentDictionary<string, byte> _coverInflight = new ConcurrentDictionary<string, byte>();
+        private readonly Queue<DateTime> _recentSendsUtc = new Queue<DateTime>();
         private readonly Thread _worker;
 
         private volatile bool _disposed;
         private PlaybackSnapshot _desired;
         private NamedPipeClientStream _pipe;
         private DateTime _lastConnectAttemptUtc = DateTime.MinValue;
+
+        private string _coalesceTrackKey = "";
+        private DateTime _coalesceUntilUtc = DateTime.MinValue;
 
         private bool _lastSentActive;
         private bool _lastSentPlaying;
@@ -245,15 +249,17 @@ namespace HomeMusicApp
             return true;
         }
 
-        private string ResolveCoverUrl(string rawCover, string artist, string title)
+        private string ResolveCoverUrl(string rawCover, string artist, string title, out bool lookupPending)
         {
+            lookupPending = false;
             if (IsPublicHttpUrl(rawCover)) return rawCover;
             string key = ((artist ?? "") + "|" + (title ?? "")).ToLowerInvariant();
             string cached;
-            if (_coverCache.TryGetValue(key, out cached) && !string.IsNullOrEmpty(cached))
+            if (_coverCache.TryGetValue(key, out cached))
             {
-                return cached;
+                return !string.IsNullOrEmpty(cached) ? cached : _fallbackCoverUrl;
             }
+            lookupPending = _coverInflight.ContainsKey(key);
             return _fallbackCoverUrl;
         }
 
@@ -273,10 +279,6 @@ namespace HomeMusicApp
                 {
                     string found = FetchItunesCover(cleanArtist, cleanTitle);
                     _coverCache[key] = found ?? "";
-                    if (!string.IsNullOrEmpty(found))
-                    {
-                        _signal.Set();
-                    }
                 }
                 catch
                 {
@@ -286,6 +288,7 @@ namespace HomeMusicApp
                 {
                     byte ignored;
                     _coverInflight.TryRemove(key, out ignored);
+                    _signal.Set();
                 }
             });
         }
@@ -298,8 +301,8 @@ namespace HomeMusicApp
                 string url = "https://itunes.apple.com/search?term=" + query + "&media=music&entity=song&limit=1";
                 HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
                 req.Method = "GET";
-                req.Timeout = 3500;
-                req.ReadWriteTimeout = 3500;
+                req.Timeout = 2000;
+                req.ReadWriteTimeout = 2000;
                 req.UserAgent = "HomeMusic/1.0";
                 using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
                 using (Stream st = resp.GetResponseStream())
@@ -327,7 +330,18 @@ namespace HomeMusicApp
         {
             while (!_disposed)
             {
-                _signal.WaitOne(3000);
+                int waitMs = 3000;
+                if (_coalesceUntilUtc > DateTime.UtcNow)
+                {
+                    waitMs = Math.Max(30, Math.Min(300, (int)(_coalesceUntilUtc - DateTime.UtcNow).TotalMilliseconds));
+                }
+                else
+                {
+                    int throttleMs = GetBurstCooldownMs();
+                    if (throttleMs > 0) waitMs = Math.Min(waitMs, throttleMs);
+                }
+
+                _signal.WaitOne(waitMs);
                 if (_disposed) break;
 
                 lock (_pipeLock)
@@ -345,6 +359,26 @@ namespace HomeMusicApp
             }
         }
 
+        private int GetBurstCooldownMs()
+        {
+            DateTime now = DateTime.UtcNow;
+            while (_recentSendsUtc.Count > 0 && (now - _recentSendsUtc.Peek()).TotalSeconds >= 12.0)
+            {
+                _recentSendsUtc.Dequeue();
+            }
+            if (_recentSendsUtc.Count >= 4)
+            {
+                double remainMs = 12000.0 - (now - _recentSendsUtc.Peek()).TotalMilliseconds;
+                return remainMs > 0 ? (int)Math.Ceiling(remainMs) : 0;
+            }
+            return 0;
+        }
+
+        private void RecordSend()
+        {
+            _recentSendsUtc.Enqueue(DateTime.UtcNow);
+        }
+
         private void SyncOnce()
         {
             PlaybackSnapshot snap;
@@ -360,13 +394,15 @@ namespace HomeMusicApp
             if (_pipe == null || !_pipe.IsConnected)
             {
                 if (!hasActiveTrack && !_lastSentActive) return;
-                if ((DateTime.UtcNow - _lastConnectAttemptUtc).TotalSeconds < 4.0) return;
+                if ((DateTime.UtcNow - _lastConnectAttemptUtc).TotalSeconds < 2.0) return;
                 _lastConnectAttemptUtc = DateTime.UtcNow;
                 if (!ConnectAndHandshake()) return;
             }
 
             if (!hasActiveTrack)
             {
+                _coalesceTrackKey = "";
+                _coalesceUntilUtc = DateTime.MinValue;
                 if (_lastSentActive)
                 {
                     SendClear();
@@ -377,10 +413,28 @@ namespace HomeMusicApp
             string rawTitle = (snap.Title ?? "").Trim();
             string rawArtist = string.IsNullOrWhiteSpace(snap.Artist) ? "Unknown Artist" : snap.Artist.Trim();
             string rawAlbum = string.IsNullOrWhiteSpace(snap.Album) ? "HomeMusic" : snap.Album.Trim();
-            string cover = ResolveCoverUrl(snap.CoverUrl, rawArtist, rawTitle);
+
+            bool lookupPending;
+            string cover = ResolveCoverUrl(snap.CoverUrl, rawArtist, rawTitle, out lookupPending);
 
             long posSec = (long)Math.Round(Math.Max(0.0, snap.Position));
             long durSec = snap.Duration > 0.5 ? (long)Math.Round(snap.Duration) : 0;
+
+            string trackKey = rawTitle.ToLowerInvariant() + "|" + rawArtist.ToLowerInvariant();
+            if (trackKey != _coalesceTrackKey)
+            {
+                _coalesceTrackKey = trackKey;
+                // Give duration + iTunes cover lookup up to 350ms to settle so Discord gets 1 clean SET_ACTIVITY instead of 3 bursts.
+                _coalesceUntilUtc = (durSec <= 0 || lookupPending)
+                    ? DateTime.UtcNow.AddMilliseconds(350)
+                    : DateTime.MinValue;
+            }
+
+            if ((durSec <= 0 || lookupPending) && DateTime.UtcNow < _coalesceUntilUtc)
+            {
+                return;
+            }
+            _coalesceUntilUtc = DateTime.MinValue;
 
             if (snap.Playing)
             {
@@ -402,28 +456,59 @@ namespace HomeMusicApp
                     || Math.Abs(endSec - _lastSentEndSec) > 2;
 
                 if (!changed) return;
+                if (GetBurstCooldownMs() > 0) return;
 
                 SendPlayingActivity(title, artist, album, cover, startSec, endSec);
             }
             else
             {
                 string posLabel = FormatTime(posSec) + (durSec > 0 ? " / " + FormatTime(durSec) : "");
+                string barLine = durSec > 0
+                    ? BuildFrozenProgressBar(posSec, durSec)
+                    : ("⏸ На паузе · " + FormatTime(posSec));
+
                 string title = FitRpcText("⏸ " + rawTitle, "⏸ HomeMusic");
-                string artist = FitRpcText("На паузе (" + posLabel + ") · " + rawArtist, "На паузе");
-                string album = FitRpcText(rawAlbum + " · На паузе", "На паузе");
+                string artist = FitRpcText(rawArtist, "Unknown Artist");
+                string line3 = FitRpcText(barLine, "На паузе");
 
                 bool changed = !_lastSentActive
                     || _lastSentPlaying
                     || _lastSentTitle != title
                     || _lastSentArtist != artist
-                    || _lastSentAlbum != album
+                    || _lastSentAlbum != line3
                     || _lastSentCover != cover
                     || Math.Abs(posSec - _lastSentPausedPosSec) > 1;
 
                 if (!changed) return;
+                if (GetBurstCooldownMs() > 0) return;
 
-                SendPausedActivity(title, artist, album, cover, posLabel, posSec);
+                SendPausedActivity(title, artist, line3, cover, posLabel, posSec);
             }
+        }
+
+        private static string BuildFrozenProgressBar(long posSec, long durSec)
+        {
+            if (durSec <= 0) return "⏸ " + FormatTime(posSec);
+            if (posSec < 0) posSec = 0;
+            if (posSec > durSec) posSec = durSec;
+
+            const int slots = 13;
+            int knob = (int)Math.Round(((double)posSec / (double)durSec) * (slots - 1));
+            if (knob < 0) knob = 0;
+            if (knob >= slots) knob = slots - 1;
+
+            StringBuilder sb = new StringBuilder();
+            sb.Append(FormatTime(posSec));
+            sb.Append(' ');
+            for (int i = 0; i < slots; i++)
+            {
+                if (i == knob) sb.Append('●');
+                else if (i < knob) sb.Append('━');
+                else sb.Append('─');
+            }
+            sb.Append(' ');
+            sb.Append(FormatTime(durSec));
+            return sb.ToString();
         }
 
         private static string FormatTime(long totalSeconds)
@@ -452,7 +537,7 @@ namespace HomeMusicApp
                 try
                 {
                     candidate = new NamedPipeClientStream(".", "discord-ipc-" + i, PipeDirection.InOut);
-                    candidate.Connect(150);
+                    candidate.Connect(100);
 
                     Dictionary<string, object> hs = new Dictionary<string, object>();
                     hs["v"] = 1;
@@ -517,6 +602,7 @@ namespace HomeMusicApp
 
             WriteFrame(_pipe, 1, _json.Serialize(payload));
             ReadFrame(_pipe);
+            RecordSend();
 
             _lastSentActive = true;
             _lastSentPlaying = true;
@@ -529,11 +615,11 @@ namespace HomeMusicApp
             _lastSentPausedPosSec = 0;
         }
 
-        private void SendPausedActivity(string title, string artist, string album, string cover, string posLabel, long posSec)
+        private void SendPausedActivity(string title, string artist, string line3, string cover, string posLabel, long posSec)
         {
             Dictionary<string, object> assets = new Dictionary<string, object>();
             if (!string.IsNullOrEmpty(cover)) assets["large_image"] = cover;
-            assets["large_text"] = album;
+            assets["large_text"] = line3;
             if (!string.IsNullOrEmpty(_pauseBadgeUrl))
             {
                 assets["small_image"] = _pauseBadgeUrl;
@@ -558,12 +644,13 @@ namespace HomeMusicApp
 
             WriteFrame(_pipe, 1, _json.Serialize(payload));
             ReadFrame(_pipe);
+            RecordSend();
 
             _lastSentActive = true;
             _lastSentPlaying = false;
             _lastSentTitle = title;
             _lastSentArtist = artist;
-            _lastSentAlbum = album;
+            _lastSentAlbum = line3;
             _lastSentCover = cover;
             _lastSentStartSec = 0;
             _lastSentEndSec = 0;
@@ -686,18 +773,15 @@ namespace HomeMusicApp
   var lastKey = '';
   var lastPos = -1;
   var lastPosTs = 0;
+  var scheduledEmit = 0;
 
-  window.__hmTogglePlayback = function() {
-    try {
-      if (!activeAudio || !(activeAudio.currentSrc || activeAudio.src)) return;
-      if (activeAudio.paused || activeAudio.ended) {
-        activeAudio.play();
-      } else {
-        activeAudio.pause();
-      }
-      setTimeout(function() { emitState(true); }, 60);
-    } catch (e) {}
-  };
+  function scheduleEmit(force) {
+    if (scheduledEmit) clearTimeout(scheduledEmit);
+    scheduledEmit = setTimeout(function() {
+      scheduledEmit = 0;
+      emitState(force);
+    }, 15);
+  }
 
   function findSessionTrack(metaTitle) {
     try {
@@ -778,7 +862,12 @@ namespace HomeMusicApp
   function attach(a) {
     activeAudio = a;
     ['play', 'playing', 'pause', 'ended', 'seeked', 'loadedmetadata', 'durationchange', 'emptied'].forEach(function(ev) {
-      a.addEventListener(ev, function() { emitState(true); });
+      a.addEventListener(ev, function() {
+        emitState(true);
+        if (ev === 'play' || ev === 'playing' || ev === 'pause' || ev === 'seeked') {
+          scheduleEmit(true);
+        }
+      });
     });
   }
 
@@ -790,7 +879,33 @@ namespace HomeMusicApp
   window.Audio.prototype = OrigAudio.prototype;
   try { Object.setPrototypeOf(window.Audio, OrigAudio); } catch (e) {}
 
-  setInterval(function() { emitState(false); }, 1000);
+  try {
+    var origSetItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(k, v) {
+      origSetItem.apply(this, arguments);
+      if (typeof k === 'string' && k.indexOf('hm-listen-session:') === 0) {
+        scheduleEmit(false);
+      }
+    };
+  } catch (e) {}
+
+  try {
+    if (typeof MediaSession !== 'undefined') {
+      var desc = Object.getOwnPropertyDescriptor(MediaSession.prototype, 'metadata');
+      if (desc && desc.set && desc.configurable) {
+        Object.defineProperty(MediaSession.prototype, 'metadata', {
+          get: desc.get,
+          set: function(val) {
+            desc.set.call(this, val);
+            scheduleEmit(true);
+          },
+          configurable: true
+        });
+      }
+    }
+  } catch (e) {}
+
+  setInterval(function() { emitState(false); }, 500);
   window.addEventListener('beforeunload', function() {
     try {
       if (window.chrome && window.chrome.webview) {
@@ -810,7 +925,6 @@ namespace HomeMusicApp
         private readonly DiscordPresenceClient _discord;
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
         private readonly NotifyIcon _trayIcon;
-        private readonly ToolStripMenuItem _toggleMenuItem;
         private readonly EventWaitHandle _showEvent;
         private readonly Thread _showListener;
 
@@ -845,20 +959,8 @@ namespace HomeMusicApp
             RestoreWindowBounds();
 
             ContextMenuStrip trayMenu = new ContextMenuStrip();
-            ToolStripMenuItem openItem = new ToolStripMenuItem("Открыть HomeMusic");
-            openItem.Font = new Font(openItem.Font, FontStyle.Bold);
-            openItem.Click += delegate { RestoreFromTray(); };
-
-            _toggleMenuItem = new ToolStripMenuItem("Пауза / Продолжить");
-            _toggleMenuItem.Enabled = false;
-            _toggleMenuItem.Click += delegate { TogglePlaybackFromTray(); };
-
-            ToolStripMenuItem exitItem = new ToolStripMenuItem("Выйти полностью");
+            ToolStripMenuItem exitItem = new ToolStripMenuItem("Закрыть");
             exitItem.Click += delegate { ExitCompletely(); };
-
-            trayMenu.Items.Add(openItem);
-            trayMenu.Items.Add(_toggleMenuItem);
-            trayMenu.Items.Add(new ToolStripSeparator());
             trayMenu.Items.Add(exitItem);
 
             _trayIcon = new NotifyIcon();
@@ -941,20 +1043,6 @@ namespace HomeMusicApp
             {
                 NativeMethods.ShowWindow(Handle, _lastNonMinimizedState == FormWindowState.Maximized ? 3 : 9);
                 NativeMethods.SetForegroundWindow(Handle);
-            }
-            catch
-            {
-            }
-        }
-
-        private void TogglePlaybackFromTray()
-        {
-            try
-            {
-                if (_webView != null && _webView.CoreWebView2 != null)
-                {
-                    _webView.CoreWebView2.ExecuteScriptAsync("if(window.__hmTogglePlayback)window.__hmTogglePlayback();");
-                }
             }
             catch
             {
@@ -1145,14 +1233,10 @@ namespace HomeMusicApp
         {
             if (snap == null || !snap.HasTrack || string.IsNullOrWhiteSpace(snap.Title))
             {
-                _toggleMenuItem.Enabled = false;
-                _toggleMenuItem.Text = "Пауза / Продолжить";
                 _trayIcon.Text = "HomeMusic";
                 return;
             }
 
-            _toggleMenuItem.Enabled = true;
-            _toggleMenuItem.Text = snap.Playing ? "Пауза" : "Продолжить";
             string tip = (snap.Playing ? "▶ " : "⏸ ") + snap.Title;
             if (tip.Length > 63) tip = tip.Substring(0, 60) + "...";
             _trayIcon.Text = tip;
