@@ -3,7 +3,8 @@
     [string]$OutputDir = '',
     [string]$DiscordClientId = '',
     [string]$WebView2Version = '1.0.4370.26',
-    [switch]$CreateDesktopShortcut
+    [switch]$CreateDesktopShortcut,
+    [switch]$SkipIcon
 )
 
 $ErrorActionPreference = 'Stop'
@@ -56,7 +57,7 @@ if (-not $dockerCmd -and (Test-Path 'D:\Docker\Docker\resources\bin\docker.exe')
     $dockerExe = $null
 }
 
-if (-not (Test-Path $icoPath) -and (Test-Path $pngPath) -and $dockerExe) {
+if (-not $SkipIcon -and -not (Test-Path $icoPath) -and (Test-Path $pngPath) -and $dockerExe) {
     try {
         & $dockerExe info *> $null
         if ($LASTEXITCODE -eq 0) {
@@ -91,6 +92,32 @@ $cscArgs += $srcFile
 Write-Host 'Собираю HomeMusic.exe...'
 & $csc @cscArgs
 if ($LASTEXITCODE -ne 0) { throw 'Ошибка компиляции HomeMusic.exe.' }
+
+$srcSetup = Join-Path $repoRoot 'src\HomeMusicSetup.cs'
+if (Test-Path $srcSetup) {
+    $outSetup = Join-Path $OutputDir 'HomeMusicSetup.exe'
+    $setupArgs = @(
+        '/nologo',
+        '/target:winexe',
+        '/platform:x64',
+        '/optimize+',
+        '/utf8output',
+        "/out:$outSetup",
+        '/r:System.dll',
+        '/r:System.Drawing.dll',
+        '/r:System.Windows.Forms.dll',
+        '/r:System.Web.Extensions.dll',
+        '/r:System.IO.Compression.dll',
+        '/r:System.IO.Compression.FileSystem.dll'
+    )
+    if (Test-Path $icoPath) {
+        $setupArgs += "/win32icon:$icoPath"
+    }
+    $setupArgs += $srcSetup
+    Write-Host 'Собираю HomeMusicSetup.exe...'
+    & $csc @setupArgs
+    if ($LASTEXITCODE -ne 0) { throw 'Ошибка компиляции HomeMusicSetup.exe.' }
+}
 
 $cfgPath = Join-Path $OutputDir 'homemusic.json'
 if (-not (Test-Path $cfgPath)) {

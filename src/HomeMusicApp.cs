@@ -906,7 +906,35 @@ namespace HomeMusicApp
 
             try
             {
-                Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                string[] icoCandidates = new string[]
+                {
+                    Path.Combine(_appDir, "homemusic.ico"),
+                    !string.IsNullOrEmpty(_cfg.ServerDir) ? Path.Combine(_cfg.ServerDir, "homemusic.ico") : ""
+                };
+                foreach (string cand in icoCandidates)
+                {
+                    if (!string.IsNullOrEmpty(cand) && File.Exists(cand))
+                    {
+                        Icon = new Icon(cand);
+                        break;
+                    }
+                }
+                if (Icon == null && !string.IsNullOrEmpty(_cfg.ServerDir))
+                {
+                    string png = Path.Combine(_cfg.ServerDir, @"web\public\icons\icon-512.png");
+                    if (File.Exists(png))
+                    {
+                        using (Bitmap bmp = new Bitmap(png))
+                        using (Bitmap resized = new Bitmap(bmp, new Size(64, 64)))
+                        {
+                            Icon = Icon.FromHandle(resized.GetHicon());
+                        }
+                    }
+                }
+                if (Icon == null)
+                {
+                    Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                }
             }
             catch
             {

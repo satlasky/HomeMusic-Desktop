@@ -1,234 +1,77 @@
-# HomeMusic Desktop — сборка и установка на Windows
+# HomeMusic Desktop (v0.1)
 
-Набор скриптов, настольное Windows-приложение на базе `WebView2` и пошаговая инструкция по разворачиванию музыкального сервера [**HomeMusic**](https://github.com/justman-1/HomeMusic-public) (Navidrome + Хаб) на Windows 10/11 с входом по почте и интеграцией **Discord Rich Presence** (как у Spotify).
-
-> **Важно про авторские права:** этот репозиторий содержит только оригинальную Windows-обёртку (`src/`), установочные скрипты (`scripts/`) и документацию (`README.md`). Исходный код сервера, веб-интерфейса и Android-клиента находится в официальном репозитории [justman-1/HomeMusic-public](https://github.com/justman-1/HomeMusic-public), скачивается оттуда напрямую при установке и подчиняется условиям его автора.
+Простая установка домашнего музыкального сервера [**HomeMusic**](https://github.com/justman-1/HomeMusic-public) (Navidrome + Хаб) на Windows 10/11 — с отдельным приложением для ПК, входом по почте и статусом треков в **Discord** (как у Spotify).
 
 ---
 
-## Что добавлено в этой сборке
+## Быстрая установка в 3 шага
 
-1. **Отдельное приложение для ПК (`HomeMusic.exe`) на встроенном Edge WebView2:**
-   - Запускается в отдельном тёмном окне без вкладок и адресной строки, со своей иконкой и изолированной сессией (не зависит от вашего браузера).
-   - Сворачивается в **системный трей** (область уведомлений Windows) как при минимизации (`—`), так и при закрытии окна (`×`), продолжая проигрывать музыку; левый клик по значку в трее открывает окно обратно, а полный выход выполняется через контекстное меню значка в трее (**Закрыть**).
-   - Запоминает размер и положение окна (`userdata/window.txt`), открывает внешние ссылки в браузере по умолчанию.
-   - При запуске после перезагрузки ПК **само проверяет сервер** (`http://localhost:8080/healthz`): если Docker или контейнеры выключены, тихо запускает Docker Desktop и `docker compose up -d`.
-2. **Discord Rich Presence (`type: 2`, как у Spotify):**
-   - При воспроизведении: в списке участников отображается `Слушает <Исполнитель>`, в профиле — заголовок `Слушает HomeMusic`, название трека, исполнителя, альбом, обложка (из каталога напрямую или через поиск iTunes для локальных файлов) и родная полоса прогресса Discord (`timestamps`), привязанная к точному моменту старта звука без периодических перезапросов и сдвигов времени.
-   - При паузе, остановке трека (`×`) или полном выходе через трей (**Закрыть**) статус сразу очищается из Discord (1-в-1 как в Spotify), без лишних таймеров `🎵 0:00`.
-3. **Автоматический установщик для Windows (`scripts/install-server.ps1`):**
-   - Поддерживает установку на отдельный диск (например, `D:\`), если на `C:\` мало места.
-   - Генерирует случайные ключи шифрования (включая Fernet-ключ для `HUB_SECRET_KEY`), создаёт папки библиотеки и включает обход таймаута `pypi.org` (Fastly), если сборка образа спотыкается о недоступные IP.
-4. **Лаунчер для кастомного пути Docker (`scripts/Start-HomeMusic.bat`):**
-   - Умеет запускать Docker Desktop с `D:\Docker\Docker`, если он установлен не на диск `C:\`.
+### Шаг 1. Скачайте установщик
+Перейдите в [**Релиз v0.1**](https://github.com/satlasky/HomeMusic-Desktop/releases/tag/v0.1) и скачайте файл:
+- [**HomeMusic-Setup-v0.1.exe**](https://github.com/satlasky/HomeMusic-Desktop/releases/download/v0.1/HomeMusic-Setup-v0.1.exe) — графический мастер установки *(или полный архив [`HomeMusic-Desktop-v0.1.zip`](https://github.com/satlasky/HomeMusic-Desktop/releases/download/v0.1/HomeMusic-Desktop-v0.1.zip))*.
 
----
+> *Если Windows покажет предупреждение SmartScreen, нажмите **«Подробнее» → «Выполнить в любом случае»** (исходный код открыт в папке `src/`).*
 
-## Системные требования
+### Шаг 2. Вставьте данные и нажмите «Установить»
+1. Запустите `HomeMusic-Setup-v0.1.exe`.
+2. Наверху мастер сам проверит **WSL2, Git, Docker Desktop и WebView2**. Если чего-то не хватает — нажмите кнопку **«Доустановить недостающие компоненты»** *(если система попросит перезагрузку для WSL2 — перезагрузите ПК и откройте установщик снова)*.
+3. Выберите папки для сервера и музыки *(по умолчанию `D:\HomeMusic` и `D:\Music`, если есть диск `D:`)*.
+4. При желании отметьте галочки и вставьте свои данные *(рядом с каждым полем есть кнопка-подсказка со ссылкой)*:
+   - **Вход по почте (Gmail):** адрес Gmail + 16-буквенный пароль приложения Google ([создать здесь](https://myaccount.google.com/apppasswords)).
+   - **Статус в Discord:** ваш **Application ID** ([создать приложение HomeMusic здесь](https://discord.com/developers/applications)).
+5. Нажмите **«Установить HomeMusic»** и дождитесь окончания (~2–4 минуты при первом запуске).
 
-- **ОС:** Windows 10 / 11 (64-bit), встроенный **Edge WebView2 Runtime** (в Windows 11 уже установлен).
-- **Виртуализация:** включена в BIOS (`SVM` / `Intel VT-x`).
-- **Свободное место:** желательно не меньше 10–15 ГБ на диске, где будут храниться образы Docker и музыка.
+### Шаг 3. Первый вход
+1. Нажмите в мастере **«1. Открыть Navidrome (создать админа)»** (`http://localhost:4533`) и зарегистрируйтесь ровно с логином и паролем из установщика *(кнопка «Скопировать логин и пароль» скопирует их в буфер)*.
+2. Нажмите **«2. Запустить HomeMusic»** (или откройте ярлык **HomeMusic** на рабочем столе) и войдите.
 
 ---
 
-## Шаг 1. Подготовка (WSL2, Git, Docker Desktop)
+## Что есть в приложении
 
-1. Откройте PowerShell **от имени администратора** и установите **WSL2** (без лишнего Linux-дистрибутива):
-
-   ```powershell
-   wsl --install --no-distribution
-   ```
-
-   *(Если Windows попросит перезагрузку для активации компонента `VirtualMachinePlatform` — перезагрузите ПК.)*
-
-2. Установите **Git**:
-
-   ```powershell
-   winget install --id Git.Git --exact --location "D:\Git"
-   ```
-
-   *(Если места на `C:\` достаточно, флаг `--location` можно убрать.)*
-
-3. Установите **Docker Desktop с WSL2**:
-   - **Обычный способ (на диск `C:\`):**
-     ```powershell
-     winget install --id Docker.DockerDesktop --exact
-     ```
-   - **Если на `C:\` мало места (установка и данные WSL на `D:\`):**
-     Скачайте `Docker Desktop Installer.exe` с [официального сайта](https://docs.docker.com/desktop/setup/install/windows-install/) и запустите в PowerShell от имени администратора:
-     ```powershell
-     Start-Process -Wait -FilePath ".\Docker Desktop Installer.exe" -ArgumentList `
-       "install", "--accept-license", "--backend=wsl-2", `
-       "--installation-dir=D:\Docker\Docker", "--wsl-default-data-root=D:\Docker\wsl"
-     ```
-4. Запустите **Docker Desktop** и дождитесь, пока движок перейдёт в статус *Running*. В настройках **Settings → General** при желании включите *Start Docker Desktop when you sign in to your computer*.
+- **Отдельное окно для ПК (`HomeMusic.exe`) на Edge WebView2:** без лишних вкладок браузера, со своей иконкой и тёмным оформлением.
+- **Работа из системного трея:** при сворачивании (`—`) и закрытии окна (`×`) плеер уходит в трей и продолжает играть; полный выход — по правому клику на значок в трее (**«Закрыть»**).
+- **Автозапуск сервера:** после перезагрузки ПК `HomeMusic.exe` сам проверит сервер и при необходимости тихо запустит Docker Desktop и контейнеры.
+- **Discord Rich Presence (как в Spotify):** показывает `Слушает <Исполнитель>`, обложку (из каталога или iTunes для локальных треков) и живую полосу прогресса; при паузе, остановке `×` и закрытии через трей статус сразу очищается.
+- **Удобный установщик для диска `D:\`:** поддерживает установку сервера, музыки, Git и Docker на другой диск, если на `C:\` мало места, и сам обходит частую проблему с таймаутом `pypi.org`.
 
 ---
 
-## Шаг 2. Установка и запуск сервера HomeMusic
+## Подключение с телефона (Android)
 
-Клонируйте этот репозиторий-обёртку:
+1. При установке отметьте **«Открыть доступ с телефона в Wi-Fi»** (или откройте в брандмауэре Windows порты `4533` и `8080`).
+2. Установите [`HomeMusic.apk`](https://github.com/justman-1/HomeMusic-public/releases/latest/download/HomeMusic.apk) на телефон.
+3. Укажите локальный IP компьютера, который показал установщик после завершения (например, `http://192.168.1.10:4533` и `http://192.168.1.10:8080`), и войдите в свой аккаунт.
 
+---
+
+<details>
+<summary><b>Дополнительно: ручная сборка, обновление сервера и решение частых вопросов</b></summary>
+
+### Ручная сборка из исходников
+Visual Studio и .NET SDK не нужны — используется встроенный компилятор Windows `.NET Framework 4.x`:
 ```powershell
 git clone https://github.com/satlasky/HomeMusic-Desktop.git D:\HomeMusic-Desktop
 cd D:\HomeMusic-Desktop
+powershell -ExecutionPolicy Bypass -File .\scripts\install-server.ps1 -ServerDir "D:\HomeMusic" -MusicDir "D:\Music"
+powershell -ExecutionPolicy Bypass -File .\scripts\build-desktop.ps1 -ServerDir "D:\HomeMusic" -DiscordClientId "ВАШ_ID" -CreateDesktopShortcut
 ```
 
-### Вариант А. Автоматически (рекомендуется)
-
-Запустите скрипт установки (укажите нужные диски и пути):
-
+### Обновление серверной части
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\install-server.ps1 `
-  -ServerDir "D:\HomeMusic" `
-  -MusicDir "D:\Music"
+cd D:\HomeMusic
+git pull
+docker compose up -d --build
+docker image prune -f
 ```
 
-Скрипт сам:
-- склонирует `https://github.com/justman-1/HomeMusic-public.git` в `D:\HomeMusic`;
-- создаст `D:\Music` с подпапками `library`, `staging`, `.trash`, `.backups`;
-- создаст `config.yaml` и `.env` с криптостойкими ключами и случайным паролем администратора (выведет логин/пароль в консоль);
-- соберёт и запустит контейнеры (`homemusic_navidrome`, `homemusic_hub`, `homemusic_youtube_pot`).
+### Полезные подсказки
+- **Настройка без пересборки:** `desktop-app\homemusic.json` хранит пути к серверу, Docker и `discordClientId` — его можно править обычным блокнотом.
+- **Не запускайте образы в Docker Desktop поодиночке:** весь стек должен работать единым Compose-проектом (`homemusic_hub`, `homemusic_navidrome`, `homemusic_youtube_pot`). Если нужен ручной старт/стоп — используйте `Start-HomeMusic.bat`.
+- **Статус в Discord:** убедитесь, что в настройках Discord включена опция **Конфиденциальность активности → «Показывать текущую активность в качестве статуса»**. В локальном протоколе Discord RPC сам Discord ограничивает частоту обновлений (~5 раз за 20 секунд) — клиент группирует частые клики и пишет журнал в `userdata/rpc.log`.
 
-> **Если хотите сразу включить вход по почте и открыть порты в брандмауэре для телефона**, добавьте параметры:
-> ```powershell
-> powershell -ExecutionPolicy Bypass -File .\scripts\install-server.ps1 `
->   -ServerDir "D:\HomeMusic" -MusicDir "D:\Music" `
->   -SmtpUser "your_mail@gmail.com" -SmtpPassword "abcd efgh ijkl mnop" `
->   -OpenFirewall
-> ```
-> *(Параметр `-OpenFirewall` требует запуска PowerShell от имени администратора.)*
-
-### Вариант Б. Вручную
-
-1. Склонируйте оригинальный репозиторий и создайте папки музыки:
-   ```powershell
-   git clone https://github.com/justman-1/HomeMusic-public.git D:\HomeMusic
-   cd D:\HomeMusic
-   mkdir D:\Music\library, D:\Music\staging, D:\Music\.trash, D:\Music\.backups
-   copy config.example.yaml config.yaml
-   copy .env.example .env
-   ```
-2. В файле `.env` заполните:
-   - `MUSIC_ROOT=D:\Music`
-   - `ND_PASSWORDENCRYPTIONKEY` — случайная строка (например, 32–48 hex-символов, без символа `$`)
-   - `NAVIDROME_ADMIN_USER` и `NAVIDROME_ADMIN_PASSWORD` (без символа `$`)
-   - `HUB_SECRET_KEY` — ключ Fernet (`44` символа URL-safe base64; можно сгенерировать в PowerShell):
-     ```powershell
-     $b = New-Object byte[] 32
-     [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
-     [Convert]::ToBase64String($b).Replace('+','-').Replace('/','_')
-     ```
-3. Соберите и запустите стек:
-   ```powershell
-   docker compose up -d --build
-   ```
-
-> **Если при сборке `hub` возникает таймаут на `https://pypi.org/simple/hatchling/`:**
-> У некоторых провайдеров часть IP-адресов Fastly (`pypi.org`) не отвечает из контейнера. Соберите образ с явной привязкой к рабочему IP (`151.101.128.223`) и затем поднимите стек:
-> ```powershell
-> docker compose pull --ignore-buildable
-> docker build --add-host=pypi.org:151.101.128.223 --add-host=files.pythonhosted.org:151.101.128.223 -t homemusic-hub:local -f hub/Dockerfile .
-> docker compose up -d --no-build
-> ```
+</details>
 
 ---
 
-## Шаг 3. Первый вход и создание администратора
-
-1. Откройте `http://localhost:4533` (**Navidrome**) и создайте первого пользователя — **с теми же именем и паролем**, которые указаны в `D:\HomeMusic\.env` (`NAVIDROME_ADMIN_USER` и `NAVIDROME_ADMIN_PASSWORD`).
-2. После этого откройте `http://localhost:8080` (**Хаб**) и войдите под этими же данными.
-3. Проверьте `http://localhost:8080/healthz` — в ответе должно быть `"ok":true,"navidrome":true`.
-
----
-
-## Шаг 4. Настройка входа и регистрации по почте (Gmail SMTP)
-
-Функция позволяет регистрироваться и входить по email через 6-значный одноразовый код (работает и в браузере, и в настольном приложении).
-
-1. На отдельном или основном аккаунте Gmail включите **двухэтапную проверку**: <https://myaccount.google.com/security>.
-2. Создайте **пароль приложения** на странице <https://myaccount.google.com/apppasswords> (название, например, `HomeMusic`) и скопируйте 16 букв.
-3. В `D:\HomeMusic\.env` укажите:
-   ```env
-   SMTP_HOST=smtp.gmail.com
-   SMTP_PORT=587
-   SMTP_USER=your_mail@gmail.com
-   SMTP_PASSWORD=xxxxxxxxxxxxxxxx
-   ```
-   *(Пароль приложения указывайте без пробелов.)*
-4. Примените настройки:
-   ```powershell
-   cd D:\HomeMusic
-   docker compose up -d hub
-   ```
-5. Проверьте `http://localhost:8080/api/auth/options` — должно появиться `"email_signup":true`, а на экране входа — кнопка **«Регистрация по почте»**.
-
----
-
-## Шаг 5. Интеграция с Discord и сборка настольного приложения (`HomeMusic.exe`)
-
-### 5.1. Создание Application ID в Discord (1 минута)
-
-1. Откройте [Discord Developer Portal](https://discord.com/developers/applications) и войдите в свой аккаунт.
-2. Нажмите **New Application**, введите название **`HomeMusic`** (именно оно отображается в карточке статуса *«Слушает HomeMusic»*) и нажмите **Create**.
-3. На вкладке **General Information** скопируйте **Application ID** (длинное число).
-4. *(Необязательно:)* на вкладке **Rich Presence → Art Assets** можно загрузить иконку `D:\HomeMusic\web\public\icons\icon-512.png` с именем `homemusic` (приложение умеет автоматически подтягивать обложки треков по HTTPS и без этого).
-
-### 5.2. Сборка `HomeMusic.exe` и создание ярлыка
-
-Visual Studio и `.NET SDK` не требуются — используется встроенный в Windows компилятор `.NET Framework 4.x`, а `Microsoft.Web.WebView2` скрипт скачает с NuGet сам:
-
-```powershell
-cd D:\HomeMusic-Desktop
-powershell -ExecutionPolicy Bypass -File .\scripts\build-desktop.ps1 `
-  -ServerDir "D:\HomeMusic" `
-  -DiscordClientId "ВАШ_DISCORD_APPLICATION_ID" `
-  -CreateDesktopShortcut
-```
-
-После сборки в папке `dist\` появятся `HomeMusic.exe`, необходимые DLL `WebView2` и файл настроек `homemusic.json`, а на рабочем столе — ярлык **«HomeMusic»**.
-
-При следующем изменении настроек (например, чтобы поменять `discordClientId` или `serverDir`) достаточно отредактировать `dist\homemusic.json` без перекомпиляции:
-
-```json
-{
-  "serverDir": "D:\\HomeMusic",
-  "hubUrl": "http://localhost:8080/",
-  "dockerExe": "D:\\Docker\\Docker\\resources\\bin\\docker.exe",
-  "dockerDesktopExe": "D:\\Docker\\Docker\\Docker Desktop.exe",
-  "discordClientId": "1234567890123456789",
-  "fallbackCoverUrl": "https://raw.githubusercontent.com/justman-1/HomeMusic-public/master/web/public/icons/icon-512.png"
-}
-```
-
----
-
-## Шаг 6. Подключение с телефона в домашней сети (по желанию)
-
-1. Узнайте локальный IPv4 компьютера командой `ipconfig` (например, `192.168.1.10`).
-2. Если не использовали `-OpenFirewall` на Шаге 2, разрешите входящие подключения на порты `4533` и `8080` в брандмауэре Windows для частной сети (PowerShell от администратора):
-   ```powershell
-   New-NetFirewallRule -DisplayName "HomeMusic Navidrome (4533)" -Direction Inbound -Protocol TCP -LocalPort 4533 -Action Allow -Profile Private
-   New-NetFirewallRule -DisplayName "HomeMusic Hub (8080)" -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow -Profile Private
-   ```
-3. Установите [`HomeMusic.apk`](https://github.com/justman-1/HomeMusic-public/releases/latest/download/HomeMusic.apk) на Android, на первом экране укажите IP ПК (`http://192.168.1.10:4533` и `http://192.168.1.10:8080`) и войдите под своей учётной записью.
-
----
-
-## Полезные советы и решение проблем
-
-- **Не нажимайте «Run» на отдельных образах в Docker Desktop:** в Docker Desktop запускать отдельные образы (`homemusic-hub:local`) вручную не нужно — весь стек должен работать единым Compose-проектом (`homemusic_hub`, `homemusic_navidrome`, `homemusic_youtube_pot`). Если создался лишний контейнер со случайным именем, удалите его (`docker rm -f <имя>`).
-- **Статус в Discord не появляется:**
-  - Убедитесь, что клиент Discord запущен на этом же ПК и указан ваш `discordClientId` в `homemusic.json`.
-  - В Discord откройте **Настройки пользователя → Конфиденциальность активности** и проверьте, что включена опция **«Показывать текущую активность в качестве статуса»**.
-  - При паузе, остановке трека (`×`) или выходе через значок в трее (**Закрыть**) статус сразу очищается.
-  - В локальном протоколе Discord RPC сам Discord ограничивает частоту `SET_ACTIVITY` (не более ~5 обновлений за 20 секунд) — клиент группирует частые переключения подряд, чтобы не попадать в долгую блокировку Discord; подробный журнал отправки пишется в `userdata/rpc.log`.
-- **Обновление серверной части:**
-  ```powershell
-  cd D:\HomeMusic
-  git pull
-  docker compose up -d --build
-  docker image prune -f
-  ```
-- **Быстрое включение / выключение сервера вручную:** используйте `D:\HomeMusic\Start-HomeMusic.bat` (корректно запускает Docker Desktop даже с диска `D:\`).
+> **Авторские права:** этот репозиторий содержит только оригинальную Windows-обёртку (`src/`), скрипты (`scripts/`) и документацию (`README.md`). Сервер, веб-интерфейс и Android-приложение относятся к проекту [justman-1/HomeMusic-public](https://github.com/justman-1/HomeMusic-public) и скачиваются оттуда при установке.

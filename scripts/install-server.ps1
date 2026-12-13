@@ -8,7 +8,8 @@
     [string]$SmtpHost = 'smtp.gmail.com',
     [int]$SmtpPort = 587,
     [switch]$OpenFirewall,
-    [switch]$UseFastlyMirrorHost
+    [switch]$UseFastlyMirrorHost,
+    [switch]$UpdateSmtp
 )
 
 $ErrorActionPreference = 'Stop'
@@ -99,7 +100,18 @@ if (-not (Test-Path $envPath)) {
     [System.IO.File]::WriteAllText($envPath, $envText, (New-Object System.Text.UTF8Encoding($false)))
     Write-Host "Создан .env (NAVIDROME_ADMIN_USER=$AdminUser, NAVIDROME_ADMIN_PASSWORD=$AdminPassword)"
 } else {
-    Write-Host 'Файл .env уже существует — оставлен без изменений.'
+    $envText = [System.IO.File]::ReadAllText($envPath)
+    if ($UpdateSmtp -and -not [string]::IsNullOrWhiteSpace($SmtpUser) -and -not [string]::IsNullOrWhiteSpace($SmtpPassword)) {
+        $cleanPass = ($SmtpPassword -replace '\s+', '') -replace '\$', '$$$$'
+        $envText = $envText -replace '(?m)^SMTP_HOST=.*$', "SMTP_HOST=$SmtpHost"
+        $envText = $envText -replace '(?m)^SMTP_PORT=.*$', "SMTP_PORT=$SmtpPort"
+        $envText = $envText -replace '(?m)^SMTP_USER=.*$', "SMTP_USER=$SmtpUser"
+        $envText = $envText -replace '(?m)^SMTP_PASSWORD=.*$', "SMTP_PASSWORD=$cleanPass"
+        [System.IO.File]::WriteAllText($envPath, $envText, (New-Object System.Text.UTF8Encoding($false)))
+        Write-Host "Обновлены SMTP-настройки в .env для $SmtpUser."
+    } else {
+        Write-Host 'Файл .env уже существует — ключи оставлены без изменений.'
+    }
 }
 
 Push-Location $ServerDir
