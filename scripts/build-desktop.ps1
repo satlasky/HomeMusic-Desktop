@@ -109,6 +109,7 @@ if (-not (Test-Path $cfgPath)) {
         dockerDesktopExe = $dockerDesktop
         discordClientId  = $DiscordClientId
         fallbackCoverUrl = 'https://raw.githubusercontent.com/justman-1/HomeMusic-public/master/web/public/icons/icon-512.png'
+        pauseBadgeUrl    = 'https://raw.githubusercontent.com/satlasky/HomeMusic-Desktop/main/assets/pause.png'
     }
     $json = $cfg | ConvertTo-Json -Depth 4
     [System.IO.File]::WriteAllText($cfgPath, $json + "`r`n", (New-Object System.Text.UTF8Encoding($false)))

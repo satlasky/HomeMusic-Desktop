@@ -4,5 +4,6 @@
   "dockerExe": "D:\\Docker\\Docker\\resources\\bin\\docker.exe",
   "dockerDesktopExe": "D:\\Docker\\Docker\\Docker Desktop.exe",
   "discordClientId": "",
-  "fallbackCoverUrl": "https://raw.githubusercontent.com/justman-1/HomeMusic-public/master/web/public/icons/icon-512.png"
+  "fallbackCoverUrl": "https://raw.githubusercontent.com/justman-1/HomeMusic-public/master/web/public/icons/icon-512.png",
+  "pauseBadgeUrl": "https://raw.githubusercontent.com/satlasky/HomeMusic-Desktop/main/assets/pause.png"
 }
