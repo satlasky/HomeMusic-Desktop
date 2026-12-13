@@ -906,34 +906,27 @@ namespace HomeMusicApp
 
             try
             {
-                string[] icoCandidates = new string[]
-                {
-                    Path.Combine(_appDir, "homemusic.ico"),
-                    !string.IsNullOrEmpty(_cfg.ServerDir) ? Path.Combine(_cfg.ServerDir, "homemusic.ico") : ""
-                };
-                foreach (string cand in icoCandidates)
-                {
-                    if (!string.IsNullOrEmpty(cand) && File.Exists(cand))
-                    {
-                        Icon = new Icon(cand);
-                        break;
-                    }
-                }
-                if (Icon == null && !string.IsNullOrEmpty(_cfg.ServerDir))
-                {
-                    string png = Path.Combine(_cfg.ServerDir, @"web\public\icons\icon-512.png");
-                    if (File.Exists(png))
-                    {
-                        using (Bitmap bmp = new Bitmap(png))
-                        using (Bitmap resized = new Bitmap(bmp, new Size(64, 64)))
-                        {
-                            Icon = Icon.FromHandle(resized.GetHicon());
-                        }
-                    }
-                }
+                Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
                 if (Icon == null)
                 {
-                    Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                    string[] pngCandidates = new string[]
+                    {
+                        Path.Combine(_appDir, "homemusic.png"),
+                        Path.Combine(_appDir, @"assets\homemusic.png"),
+                        !string.IsNullOrEmpty(_cfg.ServerDir) ? Path.Combine(_cfg.ServerDir, @"web\public\icons\icon-512.png") : ""
+                    };
+                    foreach (string png in pngCandidates)
+                    {
+                        if (!string.IsNullOrEmpty(png) && File.Exists(png))
+                        {
+                            using (Bitmap bmp = new Bitmap(png))
+                            using (Bitmap resized = new Bitmap(bmp, new Size(64, 64)))
+                            {
+                                Icon = Icon.FromHandle(resized.GetHicon());
+                            }
+                            break;
+                        }
+                    }
                 }
             }
             catch

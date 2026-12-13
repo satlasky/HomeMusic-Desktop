@@ -9,7 +9,8 @@
     [int]$SmtpPort = 587,
     [switch]$OpenFirewall,
     [switch]$UseFastlyMirrorHost,
-    [switch]$UpdateSmtp
+    [switch]$UpdateSmtp,
+    [switch]$SkipDockerIfRunning
 )
 
 $ErrorActionPreference = 'Stop'
@@ -63,6 +64,7 @@ if (-not (Test-Path $configYaml)) {
     Copy-Item (Join-Path $ServerDir 'config.example.yaml') $configYaml
 }
 
+$smtpUpdated = $false
 $envPath = Join-Path $ServerDir '.env'
 if (-not (Test-Path $envPath)) {
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
@@ -108,31 +110,61 @@ if (-not (Test-Path $envPath)) {
         $envText = $envText -replace '(?m)^SMTP_USER=.*$', "SMTP_USER=$SmtpUser"
         $envText = $envText -replace '(?m)^SMTP_PASSWORD=.*$', "SMTP_PASSWORD=$cleanPass"
         [System.IO.File]::WriteAllText($envPath, $envText, (New-Object System.Text.UTF8Encoding($false)))
+        $smtpUpdated = $true
         Write-Host "Обновлены SMTP-настройки в .env для $SmtpUser."
     } else {
         Write-Host 'Файл .env уже существует — ключи оставлены без изменений.'
     }
 }
 
+$env:DOCKER_BUILDKIT = '1'
+$env:COMPOSE_PARALLEL_LIMIT = '4'
+
+function Test-PypiFast {
+    try {
+        $req = [System.Net.HttpWebRequest]::Create('https://pypi.org/simple/hatchling/')
+        $req.Method = 'HEAD'
+        $req.Timeout = 2500
+        $resp = $req.GetResponse()
+        $resp.Close()
+        return $true
+    } catch {
+        return $false
+    }
+}
+
 Push-Location $ServerDir
 try {
-    & $dockerExe compose pull --ignore-buildable
-    if ($LASTEXITCODE -ne 0) { throw 'Ошибка docker compose pull.' }
-
-    if ($UseFastlyMirrorHost) {
-        & $dockerExe build --add-host=pypi.org:151.101.128.223 --add-host=files.pythonhosted.org:151.101.128.223 -t homemusic-hub:local -f hub/Dockerfile .
-        if ($LASTEXITCODE -ne 0) { throw 'Ошибка сборки homemusic-hub:local.' }
-        & $dockerExe compose up -d --no-build
+    $runningIds = @(& $dockerExe compose ps --status running -q 2>$null)
+    if ($SkipDockerIfRunning -and $runningIds.Count -ge 2) {
+        Write-Host 'Контейнеры сервера уже работают — долгая пересборка Docker пропущена.'
+        if ($smtpUpdated) {
+            Write-Host 'Применяю новые настройки почты к контейнеру hub...'
+            & $dockerExe compose up -d hub
+            if ($LASTEXITCODE -ne 0) { throw 'Ошибка перезапуска hub.' }
+        }
     } else {
-        & $dockerExe compose up -d --build
-        if ($LASTEXITCODE -ne 0) {
-            Write-Warning 'Обычная сборка не удалась, пробую резервный IP Fastly для PyPI (151.101.128.223)...'
+        $hasHubImage = -not [string]::IsNullOrWhiteSpace((& $dockerExe images -q homemusic-hub:local 2>$null | Out-String).Trim())
+        & $dockerExe compose pull --ignore-buildable
+        if ($LASTEXITCODE -ne 0) { throw 'Ошибка docker compose pull.' }
+
+        $useFastly = $UseFastlyMirrorHost -or (-not $hasHubImage -and -not (Test-PypiFast))
+        if ($useFastly) {
+            Write-Host 'Собираю homemusic-hub через быстрое зеркало PyPI (Fastly)...'
             & $dockerExe build --add-host=pypi.org:151.101.128.223 --add-host=files.pythonhosted.org:151.101.128.223 -t homemusic-hub:local -f hub/Dockerfile .
             if ($LASTEXITCODE -ne 0) { throw 'Ошибка сборки homemusic-hub:local.' }
             & $dockerExe compose up -d --no-build
+        } else {
+            & $dockerExe compose up -d --build
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning 'Обычная сборка не удалась, пробую резервный IP Fastly для PyPI (151.101.128.223)...'
+                & $dockerExe build --add-host=pypi.org:151.101.128.223 --add-host=files.pythonhosted.org:151.101.128.223 -t homemusic-hub:local -f hub/Dockerfile .
+                if ($LASTEXITCODE -ne 0) { throw 'Ошибка сборки homemusic-hub:local.' }
+                & $dockerExe compose up -d --no-build
+            }
         }
+        if ($LASTEXITCODE -ne 0) { throw 'Ошибка docker compose up -d.' }
     }
-    if ($LASTEXITCODE -ne 0) { throw 'Ошибка docker compose up -d.' }
 } finally {
     Pop-Location
 }

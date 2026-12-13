@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
+using System.Drawing.Text;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
@@ -39,6 +39,385 @@ namespace HomeMusicSetup
         }
     }
 
+    internal static class Theme
+    {
+        public static readonly Color BgWindow = Color.FromArgb(11, 19, 15);
+        public static readonly Color BgSidebarTop = Color.FromArgb(11, 23, 17);
+        public static readonly Color BgSidebarBottom = Color.FromArgb(16, 36, 25);
+        public static readonly Color BgFooter = Color.FromArgb(13, 23, 18);
+        public static readonly Color BgCard = Color.FromArgb(20, 34, 26);
+        public static readonly Color BgInput = Color.FromArgb(13, 23, 17);
+        public static readonly Color BorderSubtle = Color.FromArgb(35, 58, 45);
+        public static readonly Color BorderActive = Color.FromArgb(30, 215, 96);
+        public static readonly Color Accent = Color.FromArgb(30, 215, 96);
+        public static readonly Color AccentHover = Color.FromArgb(46, 229, 111);
+        public static readonly Color AccentDarkText = Color.FromArgb(9, 18, 12);
+        public static readonly Color TextPrimary = Color.FromArgb(241, 247, 243);
+        public static readonly Color TextMuted = Color.FromArgb(156, 177, 165);
+        public static readonly Color TextDisabled = Color.FromArgb(95, 117, 104);
+        public static readonly Color BtnSecondary = Color.FromArgb(26, 44, 34);
+        public static readonly Color BtnSecondaryHover = Color.FromArgb(34, 57, 44);
+        public static readonly Color BtnDisabled = Color.FromArgb(18, 30, 23);
+        public static readonly Color Warn = Color.FromArgb(245, 185, 66);
+        public static readonly Color PillOkBg = Color.FromArgb(20, 56, 36);
+        public static readonly Color PillWarnBg = Color.FromArgb(56, 44, 18);
+
+        public static GraphicsPath RoundedRect(Rectangle r, int radius)
+        {
+            GraphicsPath gp = new GraphicsPath();
+            int d = radius * 2;
+            if (d > r.Width) d = r.Width;
+            if (d > r.Height) d = r.Height;
+            if (d <= 0)
+            {
+                gp.AddRectangle(r);
+                return gp;
+            }
+            gp.AddArc(r.X, r.Y, d, d, 180, 90);
+            gp.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            gp.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            gp.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            gp.CloseFigure();
+            return gp;
+        }
+    }
+
+    internal class RoundPanel : Panel
+    {
+        public int Radius = 10;
+        public Color FillColor = Theme.BgCard;
+        public Color StrokeColor = Theme.BorderSubtle;
+
+        public RoundPanel()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = Color.Transparent;
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            if (Parent != null)
+            {
+                using (SolidBrush b = new SolidBrush(Parent.BackColor == Color.Transparent ? Theme.BgWindow : Parent.BackColor))
+                {
+                    e.Graphics.FillRectangle(b, ClientRectangle);
+                }
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            Rectangle rect = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (GraphicsPath gp = Theme.RoundedRect(rect, Radius))
+            using (SolidBrush fill = new SolidBrush(FillColor))
+            using (Pen stroke = new Pen(StrokeColor, 1f))
+            {
+                e.Graphics.FillPath(fill, gp);
+                e.Graphics.DrawPath(stroke, gp);
+            }
+        }
+    }
+
+    internal class ModernButton : Control
+    {
+        private bool _hover;
+        private bool _pressed;
+
+        public bool IsPrimary;
+        public int Radius = 8;
+
+        public ModernButton()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            Cursor = Cursors.Hand;
+            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+            Size = new Size(130, 36);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; _pressed = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { _pressed = true; Invalidate(); } base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnEnabledChanged(EventArgs e) { Cursor = Enabled ? Cursors.Hand : Cursors.Default; Invalidate(); base.OnEnabledChanged(e); }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            Color pbg = Parent != null && Parent.BackColor != Color.Transparent ? Parent.BackColor : Theme.BgWindow;
+            using (SolidBrush b = new SolidBrush(pbg)) e.Graphics.FillRectangle(b, ClientRectangle);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            e.Graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            Color bg;
+            Color fg;
+            Color border;
+
+            if (!Enabled)
+            {
+                bg = Theme.BtnDisabled;
+                fg = Theme.TextDisabled;
+                border = Theme.BorderSubtle;
+            }
+            else if (IsPrimary)
+            {
+                bg = _pressed ? Theme.Accent : (_hover ? Theme.AccentHover : Theme.Accent);
+                fg = Theme.AccentDarkText;
+                border = bg;
+            }
+            else
+            {
+                bg = _hover ? Theme.BtnSecondaryHover : Theme.BtnSecondary;
+                fg = Theme.TextPrimary;
+                border = Theme.BorderSubtle;
+            }
+
+            Rectangle rect = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (GraphicsPath gp = Theme.RoundedRect(rect, Radius))
+            using (SolidBrush fill = new SolidBrush(bg))
+            using (Pen pen = new Pen(border, 1f))
+            {
+                e.Graphics.FillPath(fill, gp);
+                if (!IsPrimary || !Enabled) e.Graphics.DrawPath(pen, gp);
+            }
+
+            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, fg,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    internal class ModernToggle : Control
+    {
+        private bool _checked;
+        public event EventHandler CheckedChanged;
+
+        public bool Checked
+        {
+            get { return _checked; }
+            set
+            {
+                if (_checked == value) return;
+                _checked = value;
+                Invalidate();
+                if (CheckedChanged != null) CheckedChanged(this, EventArgs.Empty);
+            }
+        }
+
+        public ModernToggle()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            Size = new Size(44, 24);
+            Cursor = Cursors.Hand;
+        }
+
+        protected override void OnClick(EventArgs e)
+        {
+            if (!Enabled) return;
+            Checked = !Checked;
+            base.OnClick(e);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            Color pbg = Parent != null && Parent.BackColor != Color.Transparent ? Parent.BackColor : Theme.BgCard;
+            using (SolidBrush b = new SolidBrush(pbg)) e.Graphics.FillRectangle(b, ClientRectangle);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            Rectangle track = new Rectangle(1, 2, Width - 3, Height - 5);
+            Color trackColor = !Enabled ? Theme.BtnDisabled : (_checked ? Theme.Accent : Color.FromArgb(46, 68, 55));
+
+            using (GraphicsPath gp = Theme.RoundedRect(track, track.Height / 2))
+            using (SolidBrush fill = new SolidBrush(trackColor))
+            {
+                e.Graphics.FillPath(fill, gp);
+            }
+
+            int knobSize = track.Height - 4;
+            int knobX = _checked ? (track.Right - knobSize - 2) : (track.X + 2);
+            Rectangle knob = new Rectangle(knobX, track.Y + 2, knobSize, knobSize);
+            using (SolidBrush kb = new SolidBrush(Enabled ? Color.White : Theme.TextMuted))
+            {
+                e.Graphics.FillEllipse(kb, knob);
+            }
+        }
+    }
+
+    internal class SmoothProgressBar : Control
+    {
+        private double _current;
+        private double _target;
+        private readonly System.Windows.Forms.Timer _animTimer;
+
+        public int Value
+        {
+            get { return (int)Math.Round(_target); }
+            set
+            {
+                _target = Math.Max(0, Math.Min(100, value));
+                if (_target < _current) _current = _target;
+            }
+        }
+
+        public SmoothProgressBar()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            Height = 10;
+            _animTimer = new System.Windows.Forms.Timer();
+            _animTimer.Interval = 20;
+            _animTimer.Tick += delegate
+            {
+                if (Math.Abs(_target - _current) > 0.2)
+                {
+                    _current += (_target - _current) * 0.22;
+                    Invalidate();
+                }
+                else if (_current != _target)
+                {
+                    _current = _target;
+                    Invalidate();
+                }
+            };
+            _animTimer.Start();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) _animTimer.Dispose();
+            base.Dispose(disposing);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            Color pbg = Parent != null && Parent.BackColor != Color.Transparent ? Parent.BackColor : Theme.BgWindow;
+            using (SolidBrush b = new SolidBrush(pbg)) e.Graphics.FillRectangle(b, ClientRectangle);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            Rectangle rect = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (GraphicsPath bgPath = Theme.RoundedRect(rect, rect.Height / 2))
+            using (SolidBrush bg = new SolidBrush(Theme.BtnSecondary))
+            {
+                e.Graphics.FillPath(bg, bgPath);
+            }
+
+            int fillW = (int)Math.Round((Width - 1) * (_current / 100.0));
+            if (fillW >= rect.Height)
+            {
+                Rectangle fillRect = new Rectangle(0, 0, fillW, Height - 1);
+                using (GraphicsPath fPath = Theme.RoundedRect(fillRect, rect.Height / 2))
+                using (LinearGradientBrush grad = new LinearGradientBrush(fillRect, Color.FromArgb(24, 185, 84), Theme.AccentHover, 0f))
+                {
+                    e.Graphics.FillPath(grad, fPath);
+                }
+            }
+        }
+    }
+
+    internal class SidebarPanel : Panel
+    {
+        private readonly Image _logo;
+        private readonly string[] _stepTitles = new string[]
+        {
+            "1. Компоненты",
+            "2. Папки и доступ",
+            "3. Почта и Discord",
+            "4. Установка",
+            "5. Готово"
+        };
+
+        public int ActiveStep;
+
+        public SidebarPanel(Image logo)
+        {
+            _logo = logo;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            e.Graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            Rectangle full = new Rectangle(0, 0, Width, Height);
+            using (LinearGradientBrush grad = new LinearGradientBrush(full, Theme.BgSidebarTop, Theme.BgSidebarBottom, 90f))
+            {
+                e.Graphics.FillRectangle(grad, full);
+            }
+            using (Pen borderPen = new Pen(Theme.BorderSubtle, 1f))
+            {
+                e.Graphics.DrawLine(borderPen, Width - 1, 0, Width - 1, Height);
+            }
+
+            if (_logo != null)
+            {
+                e.Graphics.DrawImage(_logo, new Rectangle(24, 24, 52, 52));
+            }
+
+            using (Font fBrand = new Font("Segoe UI", 13.5f, FontStyle.Bold))
+            using (Font fSub = new Font("Segoe UI", 8.5f))
+            {
+                TextRenderer.DrawText(e.Graphics, "HomeMusic", fBrand, new Rectangle(86, 26, Width - 96, 26), Theme.TextPrimary, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+                TextRenderer.DrawText(e.Graphics, "Desktop v0.1", fSub, new Rectangle(86, 52, Width - 96, 20), Theme.Accent, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+            }
+
+            int y = 112;
+            using (Font fStep = new Font("Segoe UI", 9.5f, FontStyle.Regular))
+            using (Font fStepActive = new Font("Segoe UI", 9.5f, FontStyle.Bold))
+            {
+                for (int i = 0; i < _stepTitles.Length; i++)
+                {
+                    bool isDone = i < ActiveStep;
+                    bool isCurrent = i == ActiveStep;
+
+                    if (isCurrent)
+                    {
+                        using (GraphicsPath pill = Theme.RoundedRect(new Rectangle(14, y - 4, Width - 28, 34), 8))
+                        using (SolidBrush pillFill = new SolidBrush(Color.FromArgb(26, 48, 35)))
+                        {
+                            e.Graphics.FillPath(pillFill, pill);
+                        }
+                    }
+
+                    Rectangle dotRect = new Rectangle(26, y + 6, 12, 12);
+                    if (isDone)
+                    {
+                        using (SolidBrush b = new SolidBrush(Theme.Accent)) e.Graphics.FillEllipse(b, dotRect);
+                    }
+                    else if (isCurrent)
+                    {
+                        using (SolidBrush b = new SolidBrush(Theme.Accent)) e.Graphics.FillEllipse(b, dotRect);
+                        using (Pen p = new Pen(Color.FromArgb(120, 30, 215, 96), 3f)) e.Graphics.DrawEllipse(p, dotRect.X - 2, dotRect.Y - 2, 16, 16);
+                    }
+                    else
+                    {
+                        using (Pen p = new Pen(Theme.TextDisabled, 1.5f)) e.Graphics.DrawEllipse(p, dotRect);
+                    }
+
+                    Color txtColor = isCurrent ? Theme.TextPrimary : (isDone ? Theme.TextMuted : Theme.TextDisabled);
+                    TextRenderer.DrawText(e.Graphics, _stepTitles[i], isCurrent ? fStepActive : fStep,
+                        new Rectangle(48, y, Width - 62, 26), txtColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+
+                    y += 42;
+                }
+            }
+
+            using (Font fBottom = new Font("Segoe UI", 8f))
+            {
+                TextRenderer.DrawText(e.Graphics, "Navidrome · Хаб · Discord RPC", fBottom,
+                    new Rectangle(22, Height - 34, Width - 36, 20), Theme.TextDisabled, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+            }
+        }
+    }
+
     public class SetupForm : Form
     {
         private const string ReleaseZipUrl = "https://github.com/satlasky/HomeMusic-Desktop/releases/download/v0.1/HomeMusic-Desktop-v0.1.zip";
@@ -46,79 +425,94 @@ namespace HomeMusicSetup
         private const string AppPasswordsUrl = "https://myaccount.google.com/apppasswords";
         private const string DiscordPortalUrl = "https://discord.com/developers/applications";
 
-        private readonly Color BgColor = Color.FromArgb(14, 24, 18);
-        private readonly Color CardColor = Color.FromArgb(22, 36, 28);
-        private readonly Color InputColor = Color.FromArgb(16, 26, 20);
-        private readonly Color BorderColor = Color.FromArgb(42, 68, 52);
-        private readonly Color AccentColor = Color.FromArgb(30, 215, 96);
-        private readonly Color TextColor = Color.FromArgb(240, 246, 242);
-        private readonly Color MutedColor = Color.FromArgb(165, 184, 172);
-        private readonly Color WarnColor = Color.FromArgb(245, 185, 66);
+        private SidebarPanel _sidebar;
+        private Panel _contentHost;
+        private Panel _footer;
+        private ModernButton _btnBack;
+        private ModernButton _btnNext;
+        private Panel[] _pages;
+        private int _stepIndex;
 
-        private Label _lblWsl;
-        private Label _lblGit;
-        private Label _lblDocker;
-        private Label _lblWebView2;
-        private Button _btnRefreshEnv;
-        private Button _btnFixPrereqs;
+        private Image _logoImg;
 
+        // Environment status controls (Page 0)
+        private Label _badgeWsl;
+        private Label _badgeGit;
+        private Label _badgeDocker;
+        private Label _badgeWebView2;
+        private Label _lblEnvSummary;
+        private ModernButton _btnEnvRefresh;
+        private ModernButton _btnInstallPrereqs;
+
+        // Folders & Admin controls (Page 1)
         private TextBox _txtServerDir;
         private TextBox _txtMusicDir;
         private TextBox _txtAdminUser;
         private TextBox _txtAdminPass;
-        private Button _btnGenPass;
+        private RoundPanel _cardFastMode;
+        private ModernToggle _tglFastMode;
+        private Label _lblFastModeTitle;
+        private ModernToggle _tglShortcut;
+        private ModernToggle _tglFirewall;
 
-        private CheckBox _chkSmtp;
+        // Integrations (Page 2)
+        private ModernToggle _tglSmtp;
         private TextBox _txtSmtpUser;
         private TextBox _txtSmtpPass;
-
-        private CheckBox _chkDiscord;
+        private ModernToggle _tglDiscord;
         private TextBox _txtDiscordId;
 
-        private CheckBox _chkShortcut;
-        private CheckBox _chkFirewall;
-
-        private Button _btnInstall;
-        private ProgressBar _progress;
-        private Label _lblStatus;
+        // Installing (Page 3)
+        private SmoothProgressBar _progressBar;
+        private Label _lblProgressPct;
+        private Label _lblProgressHeadline;
+        private Label[] _stageLabels;
+        private LinkLabel _lnkToggleLog;
         private TextBox _txtLog;
 
-        private Panel _pnlDone;
-        private Label _lblLanInfo;
-        private Button _btnCopyCreds;
-        private Button _btnOpenNavidrome;
-        private Button _btnLaunchApp;
+        // Done (Page 4)
+        private Label _lblDoneCreds;
+        private Label _lblDoneLan;
 
+        // State
         private bool _busy;
+        private bool _hasWsl;
         private string _resolvedGitExe = "";
         private string _resolvedDockerExe = "";
         private string _resolvedDockerDesktop = "";
-        private bool _hasWsl;
         private bool _dockerRunning;
+        private bool _dockerStarting;
         private bool _hasWebView2;
+        private bool _serverContainersReady;
+
+        private Task<string> _prewarmPayloadTask;
+        private readonly object _payloadLock = new object();
 
         public SetupForm()
         {
-            Text = "HomeMusic Desktop — Установка (v0.1)";
-            Size = new Size(720, 760);
-            MinimumSize = new Size(680, 640);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            Text = "HomeMusic Setup — v0.1";
+            ClientSize = new Size(860, 560);
+            FormBorderStyle = FormBorderStyle.FixedSingle;
+            MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            BackColor = BgColor;
-            ForeColor = TextColor;
+            BackColor = Theme.BgWindow;
+            ForeColor = Theme.TextPrimary;
             Font = new Font("Segoe UI", 9.5f);
 
             try
             {
-                string localIco = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "homemusic.ico");
-                if (File.Exists(localIco)) Icon = new Icon(localIco);
-                else Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             }
             catch
             {
             }
 
-            BuildUi();
-            Load += delegate { RefreshEnvironmentAsync(); };
+            _logoImg = LoadEmbeddedLogo();
+            BuildLayout();
+            ShowStep(0);
+
+            Load += delegate { BeginInitialProbeAndWarmup(); };
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -134,414 +528,774 @@ namespace HomeMusicSetup
             }
         }
 
-        private void BuildUi()
+        private static Image LoadEmbeddedLogo()
         {
-            Panel root = new Panel();
-            root.Dock = DockStyle.Fill;
-            root.AutoScroll = true;
-            root.Padding = new Padding(16);
-            Controls.Add(root);
+            try
+            {
+                Assembly asm = Assembly.GetExecutingAssembly();
+                using (Stream st = asm.GetManifestResourceStream("homemusic.png"))
+                {
+                    if (st != null) return Image.FromStream(st);
+                }
+                string localPng = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"assets\homemusic.png");
+                if (File.Exists(localPng)) return Image.FromFile(localPng);
+            }
+            catch
+            {
+            }
+            return null;
+        }
 
-            int y = 12;
-            int w = 668;
+        private void BuildLayout()
+        {
+            _sidebar = new SidebarPanel(_logoImg);
+            _sidebar.Location = new Point(0, 0);
+            _sidebar.Size = new Size(230, 560);
+            Controls.Add(_sidebar);
 
-            Label title = new Label();
-            title.Text = "HomeMusic Desktop — Быстрая установка";
-            title.Font = new Font("Segoe UI", 15f, FontStyle.Bold);
-            title.ForeColor = TextColor;
-            title.Location = new Point(16, y);
-            title.Size = new Size(w, 30);
-            root.Controls.Add(title);
-            y += 32;
+            _footer = new Panel();
+            _footer.Location = new Point(230, 496);
+            _footer.Size = new Size(630, 64);
+            _footer.BackColor = Theme.BgFooter;
+            _footer.Paint += delegate(object s, PaintEventArgs ev)
+            {
+                using (Pen p = new Pen(Theme.BorderSubtle, 1f)) ev.Graphics.DrawLine(p, 0, 0, _footer.Width, 0);
+            };
+            Controls.Add(_footer);
 
-            Label sub = new Label();
-            sub.Text = "Установит музыкальный сервер (Navidrome + Хаб), ПК-плеер с системным треем и статус трека в Discord.";
-            sub.ForeColor = MutedColor;
-            sub.Location = new Point(16, y);
-            sub.Size = new Size(w, 22);
-            root.Controls.Add(sub);
-            y += 30;
+            _btnBack = new ModernButton();
+            _btnBack.Text = "← Назад";
+            _btnBack.Location = new Point(28, 14);
+            _btnBack.Size = new Size(110, 36);
+            _btnBack.Click += delegate { if (!_busy && _stepIndex > 0 && _stepIndex < 3) ShowStep(_stepIndex - 1); };
+            _footer.Controls.Add(_btnBack);
 
-            // Card 1: Environment check
-            Panel cardEnv = CreateCard(16, y, w, 92, root);
-            AddCardTitle(cardEnv, "1. Проверка компонентов Windows", 12, 8);
+            _btnNext = new ModernButton();
+            _btnNext.IsPrimary = true;
+            _btnNext.Text = "Далее →";
+            _btnNext.Location = new Point(452, 14);
+            _btnNext.Size = new Size(150, 36);
+            _btnNext.Click += OnNextClicked;
+            _footer.Controls.Add(_btnNext);
 
-            _lblWsl = CreateBadgeLabel(cardEnv, "WSL2: проверка...", 12, 34, 155);
-            _lblGit = CreateBadgeLabel(cardEnv, "Git: проверка...", 172, 34, 150);
-            _lblDocker = CreateBadgeLabel(cardEnv, "Docker: проверка...", 326, 34, 195);
-            _lblWebView2 = CreateBadgeLabel(cardEnv, "WebView2: проверка...", 525, 34, 135);
+            _contentHost = new Panel();
+            _contentHost.Location = new Point(230, 0);
+            _contentHost.Size = new Size(630, 496);
+            _contentHost.BackColor = Theme.BgWindow;
+            Controls.Add(_contentHost);
 
-            _btnRefreshEnv = CreateSecondaryButton("Проверить снова", 12, 58, 135, 26);
-            _btnRefreshEnv.Click += delegate { if (!_busy) RefreshEnvironmentAsync(); };
-            cardEnv.Controls.Add(_btnRefreshEnv);
+            _pages = new Panel[5];
+            _pages[0] = BuildPageEnv();
+            _pages[1] = BuildPageFolders();
+            _pages[2] = BuildPageIntegrations();
+            _pages[3] = BuildPageInstalling();
+            _pages[4] = BuildPageDone();
 
-            _btnFixPrereqs = CreateSecondaryButton("Доустановить недостающие компоненты", 155, 58, 285, 26);
-            _btnFixPrereqs.Click += delegate { if (!_busy) InstallPrerequisitesAsync(); };
-            cardEnv.Controls.Add(_btnFixPrereqs);
+            foreach (Panel pg in _pages)
+            {
+                pg.Dock = DockStyle.Fill;
+                pg.BackColor = Theme.BgWindow;
+                pg.Visible = false;
+                _contentHost.Controls.Add(pg);
+            }
+        }
 
-            Label lblPrereqNote = new Label();
-            lblPrereqNote.Text = "(Потребуются права администратора)";
-            lblPrereqNote.ForeColor = MutedColor;
-            lblPrereqNote.Font = new Font("Segoe UI", 8.5f);
-            lblPrereqNote.Location = new Point(448, 63);
-            lblPrereqNote.Size = new Size(212, 18);
-            cardEnv.Controls.Add(lblPrereqNote);
+        private void AddPageHeader(Panel page, string title, string subtitle)
+        {
+            Label lTitle = new Label();
+            lTitle.Text = title;
+            lTitle.Font = new Font("Segoe UI", 16f, FontStyle.Bold);
+            lTitle.ForeColor = Theme.TextPrimary;
+            lTitle.Location = new Point(28, 22);
+            lTitle.Size = new Size(574, 32);
+            page.Controls.Add(lTitle);
 
-            y += 100;
+            Label lSub = new Label();
+            lSub.Text = subtitle;
+            lSub.Font = new Font("Segoe UI", 9.5f);
+            lSub.ForeColor = Theme.TextMuted;
+            lSub.Location = new Point(28, 56);
+            lSub.Size = new Size(574, 22);
+            page.Controls.Add(lSub);
+        }
 
-            // Card 2: Folders
-            Panel cardDir = CreateCard(16, y, w, 94, root);
-            AddCardTitle(cardDir, "2. Куда установить", 12, 8);
+        private RoundPanel CreateRoundedInput(Control parent, int x, int y, int w, string initialText, out TextBox innerBox)
+        {
+            RoundPanel wrap = new RoundPanel();
+            wrap.Radius = 8;
+            wrap.FillColor = Theme.BgInput;
+            wrap.StrokeColor = Theme.BorderSubtle;
+            wrap.Location = new Point(x, y);
+            wrap.Size = new Size(w, 34);
+            parent.Controls.Add(wrap);
+
+            TextBox tb = new TextBox();
+            tb.BorderStyle = BorderStyle.None;
+            tb.BackColor = Theme.BgInput;
+            tb.ForeColor = Theme.TextPrimary;
+            tb.Font = new Font("Segoe UI", 9.5f);
+            tb.Text = initialText;
+            tb.Location = new Point(10, 8);
+            tb.Size = new Size(w - 20, 20);
+            tb.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            tb.GotFocus += delegate { wrap.StrokeColor = Theme.BorderActive; wrap.Invalidate(); };
+            tb.LostFocus += delegate { wrap.StrokeColor = Theme.BorderSubtle; wrap.Invalidate(); };
+            tb.EnabledChanged += delegate
+            {
+                Color c = tb.Enabled ? Theme.BgInput : Theme.BtnDisabled;
+                wrap.FillColor = c;
+                tb.BackColor = c;
+                tb.ForeColor = tb.Enabled ? Theme.TextPrimary : Theme.TextDisabled;
+                wrap.Invalidate();
+            };
+            wrap.Controls.Add(tb);
+
+            innerBox = tb;
+            return wrap;
+        }
+
+        private Panel BuildPageEnv()
+        {
+            Panel p = new Panel();
+            AddPageHeader(p, "Проверка системы", "Для запуска локального сервера нужны WSL2, Git и Docker Desktop.");
+
+            _badgeWsl = AddEnvRow(p, 96, "WSL2 (Windows Subsystem for Linux)", "Виртуальная среда для запуска контейнеров");
+            _badgeGit = AddEnvRow(p, 156, "Git", "Загрузка и обновление исходников сервера");
+            _badgeDocker = AddEnvRow(p, 216, "Docker Desktop", "Запуск Navidrome и HomeMusic Hub");
+            _badgeWebView2 = AddEnvRow(p, 276, "Microsoft Edge WebView2", "Встроенный движок для окна плеера");
+
+            _lblEnvSummary = new Label();
+            _lblEnvSummary.Location = new Point(28, 342);
+            _lblEnvSummary.Size = new Size(574, 24);
+            _lblEnvSummary.ForeColor = Theme.TextMuted;
+            p.Controls.Add(_lblEnvSummary);
+
+            _btnEnvRefresh = new ModernButton();
+            _btnEnvRefresh.Text = "Проверить снова";
+            _btnEnvRefresh.Location = new Point(28, 376);
+            _btnEnvRefresh.Size = new Size(150, 36);
+            _btnEnvRefresh.Click += delegate { if (!_busy) BeginInitialProbeAndWarmup(); };
+            p.Controls.Add(_btnEnvRefresh);
+
+            _btnInstallPrereqs = new ModernButton();
+            _btnInstallPrereqs.Text = "Установить недостающие компоненты";
+            _btnInstallPrereqs.Location = new Point(190, 376);
+            _btnInstallPrereqs.Size = new Size(270, 36);
+            _btnInstallPrereqs.Click += delegate { if (!_busy) InstallPrerequisitesAsync(); };
+            p.Controls.Add(_btnInstallPrereqs);
+
+            return p;
+        }
+
+        private Label AddEnvRow(Panel parent, int y, string name, string desc)
+        {
+            RoundPanel row = new RoundPanel();
+            row.Location = new Point(28, y);
+            row.Size = new Size(574, 50);
+            parent.Controls.Add(row);
+
+            Label lName = new Label();
+            lName.Text = name;
+            lName.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+            lName.ForeColor = Theme.TextPrimary;
+            lName.Location = new Point(14, 7);
+            lName.Size = new Size(370, 19);
+            row.Controls.Add(lName);
+
+            Label lDesc = new Label();
+            lDesc.Text = desc;
+            lDesc.Font = new Font("Segoe UI", 8.5f);
+            lDesc.ForeColor = Theme.TextMuted;
+            lDesc.Location = new Point(14, 27);
+            lDesc.Size = new Size(370, 17);
+            row.Controls.Add(lDesc);
+
+            Label badge = new Label();
+            badge.Text = "Проверка...";
+            badge.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            badge.ForeColor = Theme.TextMuted;
+            badge.BackColor = Theme.BtnSecondary;
+            badge.TextAlign = ContentAlignment.MiddleCenter;
+            badge.Location = new Point(400, 12);
+            badge.Size = new Size(160, 26);
+            row.Controls.Add(badge);
+
+            return badge;
+        }
+
+        private Panel BuildPageFolders()
+        {
+            Panel p = new Panel();
+            AddPageHeader(p, "Папки и доступ", "Выберите диск для хранения сервера и музыки, а также данные первого входа.");
 
             string defaultDrive = Directory.Exists(@"D:\") ? @"D:\" : @"C:\";
-            AddFieldLabel(cardDir, "Папка сервера и приложения:", 12, 34, 200);
-            _txtServerDir = CreateTextBox(215, 31, 345, Path.Combine(defaultDrive, "HomeMusic"));
-            cardDir.Controls.Add(_txtServerDir);
-            Button btnBrowseSrv = CreateSecondaryButton("Обзор...", 568, 30, 86, 25);
-            btnBrowseSrv.Click += delegate { BrowseFolder(_txtServerDir, "Выберите папку для HomeMusic"); };
-            cardDir.Controls.Add(btnBrowseSrv);
 
-            AddFieldLabel(cardDir, "Папка для музыки:", 12, 63, 200);
-            _txtMusicDir = CreateTextBox(215, 60, 345, Path.Combine(defaultDrive, "Music"));
-            cardDir.Controls.Add(_txtMusicDir);
-            Button btnBrowseMus = CreateSecondaryButton("Обзор...", 568, 59, 86, 25);
-            btnBrowseMus.Click += delegate { BrowseFolder(_txtMusicDir, "Выберите папку для вашей музыки"); };
-            cardDir.Controls.Add(btnBrowseMus);
+            RoundPanel cardDirs = new RoundPanel();
+            cardDirs.Location = new Point(28, 92);
+            cardDirs.Size = new Size(574, 108);
+            p.Controls.Add(cardDirs);
 
-            y += 102;
+            Label lSrv = new Label();
+            lSrv.Text = "Папка сервера:";
+            lSrv.ForeColor = Theme.TextMuted;
+            lSrv.Location = new Point(14, 19);
+            lSrv.Size = new Size(130, 22);
+            cardDirs.Controls.Add(lSrv);
 
-            // Card 3: Admin account
-            Panel cardAdmin = CreateCard(16, y, w, 88, root);
-            AddCardTitle(cardAdmin, "3. Аккаунт администратора (для первого входа в Navidrome)", 12, 8);
+            CreateRoundedInput(cardDirs, 148, 12, 306, Path.Combine(defaultDrive, "HomeMusic"), out _txtServerDir);
+            _txtServerDir.TextChanged += delegate { RefreshServerStateHints(); };
 
-            AddFieldLabel(cardAdmin, "Логин:", 12, 35, 58);
-            _txtAdminUser = CreateTextBox(72, 32, 175, "admin");
-            cardAdmin.Controls.Add(_txtAdminUser);
+            ModernButton bSrv = new ModernButton();
+            bSrv.Text = "Выбрать";
+            bSrv.Location = new Point(464, 12);
+            bSrv.Size = new Size(94, 34);
+            bSrv.Click += delegate { BrowseFolder(_txtServerDir, "Выберите папку для сервера и приложения HomeMusic"); };
+            cardDirs.Controls.Add(bSrv);
 
-            AddFieldLabel(cardAdmin, "Пароль:", 262, 35, 62);
-            _txtAdminPass = CreateTextBox(326, 32, 215, GenerateRandomPassword(14));
-            cardAdmin.Controls.Add(_txtAdminPass);
+            Label lMus = new Label();
+            lMus.Text = "Папка музыки:";
+            lMus.ForeColor = Theme.TextMuted;
+            lMus.Location = new Point(14, 65);
+            lMus.Size = new Size(130, 22);
+            cardDirs.Controls.Add(lMus);
 
-            _btnGenPass = CreateSecondaryButton("Сгенерировать", 548, 31, 106, 25);
-            _btnGenPass.Click += delegate { _txtAdminPass.Text = GenerateRandomPassword(14); };
-            cardAdmin.Controls.Add(_btnGenPass);
+            CreateRoundedInput(cardDirs, 148, 58, 306, Path.Combine(defaultDrive, "Music"), out _txtMusicDir);
 
-            Label lblAdminTip = new Label();
-            lblAdminTip.Text = "Если сервер уже установлен, существующий пароль и ключи в .env останутся без изменений.";
-            lblAdminTip.ForeColor = MutedColor;
-            lblAdminTip.Font = new Font("Segoe UI", 8.5f);
-            lblAdminTip.Location = new Point(12, 62);
-            lblAdminTip.Size = new Size(642, 18);
-            cardAdmin.Controls.Add(lblAdminTip);
+            ModernButton bMus = new ModernButton();
+            bMus.Text = "Выбрать";
+            bMus.Location = new Point(464, 58);
+            bMus.Size = new Size(94, 34);
+            bMus.Click += delegate { BrowseFolder(_txtMusicDir, "Выберите папку для музыкальной библиотеки"); };
+            cardDirs.Controls.Add(bMus);
 
-            y += 96;
+            RoundPanel cardAdmin = new RoundPanel();
+            cardAdmin.Location = new Point(28, 212);
+            cardAdmin.Size = new Size(574, 96);
+            p.Controls.Add(cardAdmin);
 
-            // Card 4: Gmail SMTP
-            Panel cardSmtp = CreateCard(16, y, w, 98, root);
-            _chkSmtp = CreateCheckBox("4. Включить вход и регистрацию по почте (Gmail SMTP — по желанию)", 12, 8, 495, false);
-            cardSmtp.Controls.Add(_chkSmtp);
+            Label lAdm = new Label();
+            lAdm.Text = "Администратор (для первого входа в Navidrome):";
+            lAdm.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+            lAdm.ForeColor = Theme.TextPrimary;
+            lAdm.Location = new Point(14, 10);
+            lAdm.Size = new Size(544, 20);
+            cardAdmin.Controls.Add(lAdm);
 
-            LinkLabel lnkGmail = CreateLinkLabel("Где взять пароль? (1 мин)", 510, 10, 146);
+            Label lUsr = new Label();
+            lUsr.Text = "Логин:";
+            lUsr.ForeColor = Theme.TextMuted;
+            lUsr.Location = new Point(14, 46);
+            lUsr.Size = new Size(56, 22);
+            cardAdmin.Controls.Add(lUsr);
+
+            CreateRoundedInput(cardAdmin, 72, 39, 130, "admin", out _txtAdminUser);
+
+            Label lPwd = new Label();
+            lPwd.Text = "Пароль:";
+            lPwd.ForeColor = Theme.TextMuted;
+            lPwd.Location = new Point(214, 46);
+            lPwd.Size = new Size(64, 22);
+            cardAdmin.Controls.Add(lPwd);
+
+            CreateRoundedInput(cardAdmin, 280, 39, 174, GenerateRandomPassword(14), out _txtAdminPass);
+
+            ModernButton bGen = new ModernButton();
+            bGen.Text = "Новый";
+            bGen.Location = new Point(464, 39);
+            bGen.Size = new Size(94, 34);
+            bGen.Click += delegate { _txtAdminPass.Text = GenerateRandomPassword(14); };
+            cardAdmin.Controls.Add(bGen);
+
+            // Fast mode card (shown when server is already installed & running)
+            _cardFastMode = new RoundPanel();
+            _cardFastMode.Location = new Point(28, 320);
+            _cardFastMode.Size = new Size(574, 52);
+            _cardFastMode.Visible = false;
+            p.Controls.Add(_cardFastMode);
+
+            _tglFastMode = new ModernToggle();
+            _tglFastMode.Location = new Point(14, 14);
+            _tglFastMode.Checked = true;
+            _cardFastMode.Controls.Add(_tglFastMode);
+
+            _lblFastModeTitle = new Label();
+            _lblFastModeTitle.Text = "Сервер уже запущен — быстро обновить только плеер (< 2 сек)";
+            _lblFastModeTitle.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+            _lblFastModeTitle.ForeColor = Theme.Accent;
+            _lblFastModeTitle.Location = new Point(68, 15);
+            _lblFastModeTitle.Size = new Size(492, 22);
+            _lblFastModeTitle.Cursor = Cursors.Hand;
+            _lblFastModeTitle.Click += delegate { _tglFastMode.Checked = !_tglFastMode.Checked; };
+            _cardFastMode.Controls.Add(_lblFastModeTitle);
+
+            // Bottom options
+            _tglShortcut = AddOptionToggleRow(p, 386, "Создать ярлык HomeMusic на рабочем столе", true);
+            _tglFirewall = AddOptionToggleRow(p, 424, "Открыть доступ с телефона в Wi-Fi (порты 4533 и 8080, права Admin)", false);
+
+            return p;
+        }
+
+        private ModernToggle AddOptionToggleRow(Panel parent, int y, string text, bool initial)
+        {
+            ModernToggle tgl = new ModernToggle();
+            tgl.Location = new Point(28, y);
+            tgl.Checked = initial;
+            parent.Controls.Add(tgl);
+
+            Label lbl = new Label();
+            lbl.Text = text;
+            lbl.ForeColor = Theme.TextPrimary;
+            lbl.Location = new Point(82, y + 2);
+            lbl.Size = new Size(520, 22);
+            lbl.Cursor = Cursors.Hand;
+            lbl.Click += delegate { tgl.Checked = !tgl.Checked; };
+            parent.Controls.Add(lbl);
+            return tgl;
+        }
+
+        private Panel BuildPageIntegrations()
+        {
+            Panel p = new Panel();
+            AddPageHeader(p, "Почта и Discord", "Необязательные настройки — можно включить сейчас или добавить позже.");
+
+            // Card A: Gmail SMTP
+            RoundPanel cardSmtp = new RoundPanel();
+            cardSmtp.Location = new Point(28, 96);
+            cardSmtp.Size = new Size(574, 166);
+            p.Controls.Add(cardSmtp);
+
+            _tglSmtp = new ModernToggle();
+            _tglSmtp.Location = new Point(16, 16);
+            cardSmtp.Controls.Add(_tglSmtp);
+
+            Label lSmtp = new Label();
+            lSmtp.Text = "Вход по одноразовому коду на почту (Gmail)";
+            lSmtp.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+            lSmtp.ForeColor = Theme.TextPrimary;
+            lSmtp.Location = new Point(70, 16);
+            lSmtp.Size = new Size(324, 24);
+            lSmtp.Cursor = Cursors.Hand;
+            lSmtp.Click += delegate { _tglSmtp.Checked = !_tglSmtp.Checked; };
+            cardSmtp.Controls.Add(lSmtp);
+
+            LinkLabel lnkGmail = new LinkLabel();
+            lnkGmail.Text = "Как получить пароль? ↗";
+            lnkGmail.LinkColor = Theme.Accent;
+            lnkGmail.ActiveLinkColor = Color.White;
+            lnkGmail.TextAlign = ContentAlignment.MiddleRight;
+            lnkGmail.Location = new Point(396, 16);
+            lnkGmail.Size = new Size(162, 22);
             lnkGmail.Click += delegate { ShowGmailHelp(); };
             cardSmtp.Controls.Add(lnkGmail);
 
-            AddFieldLabel(cardSmtp, "Почта Gmail:", 12, 37, 110);
-            _txtSmtpUser = CreateTextBox(126, 34, 528, "");
-            cardSmtp.Controls.Add(_txtSmtpUser);
+            Label lMail = new Label();
+            lMail.Text = "Почта Gmail:";
+            lMail.ForeColor = Theme.TextMuted;
+            lMail.Location = new Point(16, 64);
+            lMail.Size = new Size(135, 22);
+            cardSmtp.Controls.Add(lMail);
+            CreateRoundedInput(cardSmtp, 156, 57, 400, "", out _txtSmtpUser);
 
-            AddFieldLabel(cardSmtp, "Пароль прилож.:", 12, 66, 110);
-            _txtSmtpPass = CreateTextBox(126, 63, 528, "");
-            cardSmtp.Controls.Add(_txtSmtpPass);
+            Label lAppPwd = new Label();
+            lAppPwd.Text = "Пароль прилож.:";
+            lAppPwd.ForeColor = Theme.TextMuted;
+            lAppPwd.Location = new Point(16, 112);
+            lAppPwd.Size = new Size(135, 22);
+            cardSmtp.Controls.Add(lAppPwd);
+            CreateRoundedInput(cardSmtp, 156, 105, 400, "", out _txtSmtpPass);
 
-            _chkSmtp.CheckedChanged += delegate
+            _tglSmtp.CheckedChanged += delegate
             {
-                _txtSmtpUser.Enabled = _chkSmtp.Checked;
-                _txtSmtpPass.Enabled = _chkSmtp.Checked;
+                _txtSmtpUser.Enabled = _tglSmtp.Checked;
+                _txtSmtpPass.Enabled = _tglSmtp.Checked;
             };
             _txtSmtpUser.Enabled = false;
             _txtSmtpPass.Enabled = false;
 
-            y += 106;
+            // Card B: Discord RPC
+            RoundPanel cardDisc = new RoundPanel();
+            cardDisc.Location = new Point(28, 280);
+            cardDisc.Size = new Size(574, 122);
+            p.Controls.Add(cardDisc);
 
-            // Card 5: Discord Rich Presence
-            Panel cardDiscord = CreateCard(16, y, w, 70, root);
-            _chkDiscord = CreateCheckBox("5. Показывать треки в статусе Discord (как у Spotify)", 12, 8, 445, false);
-            cardDiscord.Controls.Add(_chkDiscord);
+            _tglDiscord = new ModernToggle();
+            _tglDiscord.Location = new Point(16, 16);
+            cardDisc.Controls.Add(_tglDiscord);
 
-            LinkLabel lnkDiscord = CreateLinkLabel("Создать Application ID", 498, 10, 158);
-            lnkDiscord.Click += delegate { ShowDiscordHelp(); };
-            cardDiscord.Controls.Add(lnkDiscord);
+            Label lDisc = new Label();
+            lDisc.Text = "Показывать треки в Discord (как Spotify)";
+            lDisc.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+            lDisc.ForeColor = Theme.TextPrimary;
+            lDisc.Location = new Point(70, 16);
+            lDisc.Size = new Size(324, 24);
+            lDisc.Cursor = Cursors.Hand;
+            lDisc.Click += delegate { _tglDiscord.Checked = !_tglDiscord.Checked; };
+            cardDisc.Controls.Add(lDisc);
 
-            AddFieldLabel(cardDiscord, "Discord App ID:", 12, 38, 110);
-            _txtDiscordId = CreateTextBox(126, 35, 528, "");
-            cardDiscord.Controls.Add(_txtDiscordId);
+            LinkLabel lnkDisc = new LinkLabel();
+            lnkDisc.Text = "Создать App ID ↗";
+            lnkDisc.LinkColor = Theme.Accent;
+            lnkDisc.ActiveLinkColor = Color.White;
+            lnkDisc.TextAlign = ContentAlignment.MiddleRight;
+            lnkDisc.Location = new Point(396, 16);
+            lnkDisc.Size = new Size(162, 22);
+            lnkDisc.Click += delegate { ShowDiscordHelp(); };
+            cardDisc.Controls.Add(lnkDisc);
 
-            _chkDiscord.CheckedChanged += delegate { _txtDiscordId.Enabled = _chkDiscord.Checked; };
+            Label lAppId = new Label();
+            lAppId.Text = "Application ID:";
+            lAppId.ForeColor = Theme.TextMuted;
+            lAppId.Location = new Point(16, 66);
+            lAppId.Size = new Size(135, 22);
+            cardDisc.Controls.Add(lAppId);
+            CreateRoundedInput(cardDisc, 156, 59, 400, "", out _txtDiscordId);
+
+            _tglDiscord.CheckedChanged += delegate { _txtDiscordId.Enabled = _tglDiscord.Checked; };
             _txtDiscordId.Enabled = false;
 
-            y += 78;
+            return p;
+        }
 
-            // Options + Primary Install Button
-            _chkShortcut = CreateCheckBox("Создать ярлык HomeMusic на рабочем столе", 16, y, 320, true);
-            root.Controls.Add(_chkShortcut);
+        private Panel BuildPageInstalling()
+        {
+            Panel p = new Panel();
+            AddPageHeader(p, "Установка HomeMusic", "Пожалуйста, не закрывайте окно до завершения.");
 
-            _chkFirewall = CreateCheckBox("Открыть доступ с телефона в Wi-Fi (брандмауэр, Admin)", 342, y, 345, false);
-            root.Controls.Add(_chkFirewall);
-            y += 28;
+            _lblProgressHeadline = new Label();
+            _lblProgressHeadline.Text = "Подготовка...";
+            _lblProgressHeadline.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
+            _lblProgressHeadline.ForeColor = Theme.TextPrimary;
+            _lblProgressHeadline.Location = new Point(28, 98);
+            _lblProgressHeadline.Size = new Size(490, 24);
+            p.Controls.Add(_lblProgressHeadline);
 
-            _btnInstall = new Button();
-            _btnInstall.Text = "Установить HomeMusic";
-            _btnInstall.Location = new Point(16, y);
-            _btnInstall.Size = new Size(w, 38);
-            _btnInstall.FlatStyle = FlatStyle.Flat;
-            _btnInstall.FlatAppearance.BorderSize = 0;
-            _btnInstall.BackColor = AccentColor;
-            _btnInstall.ForeColor = Color.FromArgb(10, 18, 12);
-            _btnInstall.Font = new Font("Segoe UI", 11f, FontStyle.Bold);
-            _btnInstall.Cursor = Cursors.Hand;
-            _btnInstall.Click += delegate { if (!_busy) StartInstallAsync(); };
-            root.Controls.Add(_btnInstall);
-            y += 46;
+            _lblProgressPct = new Label();
+            _lblProgressPct.Text = "0%";
+            _lblProgressPct.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
+            _lblProgressPct.ForeColor = Theme.Accent;
+            _lblProgressPct.TextAlign = ContentAlignment.MiddleRight;
+            _lblProgressPct.Location = new Point(522, 98);
+            _lblProgressPct.Size = new Size(80, 24);
+            p.Controls.Add(_lblProgressPct);
 
-            _progress = new ProgressBar();
-            _progress.Location = new Point(16, y);
-            _progress.Size = new Size(w, 12);
-            _progress.Minimum = 0;
-            _progress.Maximum = 100;
-            root.Controls.Add(_progress);
-            y += 18;
+            _progressBar = new SmoothProgressBar();
+            _progressBar.Location = new Point(28, 128);
+            _progressBar.Size = new Size(574, 12);
+            p.Controls.Add(_progressBar);
 
-            _lblStatus = new Label();
-            _lblStatus.Text = "Готово к установке.";
-            _lblStatus.ForeColor = MutedColor;
-            _lblStatus.Location = new Point(16, y);
-            _lblStatus.Size = new Size(w, 20);
-            root.Controls.Add(_lblStatus);
-            y += 22;
+            RoundPanel cardStages = new RoundPanel();
+            cardStages.Location = new Point(28, 156);
+            cardStages.Size = new Size(574, 142);
+            p.Controls.Add(cardStages);
+
+            string[] stageNames = new string[]
+            {
+                "○  Подготовка файлов и запуск Docker Desktop",
+                "○  Настройка и запуск музыкального сервера",
+                "○  Установка плеера HomeMusic.exe и ярлыка",
+                "○  Проверка запуска и конфигурации"
+            };
+            _stageLabels = new Label[stageNames.Length];
+            for (int i = 0; i < stageNames.Length; i++)
+            {
+                Label sl = new Label();
+                sl.Text = stageNames[i];
+                sl.ForeColor = Theme.TextMuted;
+                sl.Location = new Point(16, 14 + i * 30);
+                sl.Size = new Size(540, 24);
+                cardStages.Controls.Add(sl);
+                _stageLabels[i] = sl;
+            }
+
+            _lnkToggleLog = new LinkLabel();
+            _lnkToggleLog.Text = "Показать подробный журнал ▾";
+            _lnkToggleLog.LinkColor = Theme.TextMuted;
+            _lnkToggleLog.ActiveLinkColor = Theme.TextPrimary;
+            _lnkToggleLog.Location = new Point(28, 310);
+            _lnkToggleLog.Size = new Size(250, 20);
+            _lnkToggleLog.Click += delegate
+            {
+                _txtLog.Visible = !_txtLog.Visible;
+                _lnkToggleLog.Text = _txtLog.Visible ? "Скрыть подробный журнал ▴" : "Показать подробный журнал ▾";
+            };
+            p.Controls.Add(_lnkToggleLog);
 
             _txtLog = new TextBox();
             _txtLog.Multiline = true;
             _txtLog.ReadOnly = true;
             _txtLog.ScrollBars = ScrollBars.Vertical;
-            _txtLog.BackColor = InputColor;
-            _txtLog.ForeColor = MutedColor;
+            _txtLog.BackColor = Theme.BgInput;
+            _txtLog.ForeColor = Theme.TextMuted;
             _txtLog.BorderStyle = BorderStyle.FixedSingle;
             _txtLog.Font = new Font("Consolas", 8.5f);
-            _txtLog.Location = new Point(16, y);
-            _txtLog.Size = new Size(w, 92);
-            root.Controls.Add(_txtLog);
-            y += 100;
+            _txtLog.Location = new Point(28, 336);
+            _txtLog.Size = new Size(574, 144);
+            _txtLog.Visible = false;
+            p.Controls.Add(_txtLog);
 
-            // Done actions panel
-            _pnlDone = CreateCard(16, y, w, 72, root);
-            _pnlDone.Visible = false;
-
-            _lblLanInfo = new Label();
-            _lblLanInfo.Location = new Point(12, 8);
-            _lblLanInfo.Size = new Size(644, 20);
-            _lblLanInfo.ForeColor = AccentColor;
-            _lblLanInfo.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
-            _pnlDone.Controls.Add(_lblLanInfo);
-
-            _btnOpenNavidrome = CreateSecondaryButton("1. Открыть Navidrome (создать админа)", 12, 34, 245, 28);
-            _btnOpenNavidrome.Click += delegate { Process.Start(new ProcessStartInfo("http://localhost:4533") { UseShellExecute = true }); };
-            _pnlDone.Controls.Add(_btnOpenNavidrome);
-
-            _btnLaunchApp = CreateSecondaryButton("2. Запустить HomeMusic", 265, 34, 175, 28);
-            _btnLaunchApp.Click += delegate { LaunchDesktopApp(); };
-            _pnlDone.Controls.Add(_btnLaunchApp);
-
-            _btnCopyCreds = CreateSecondaryButton("Скопировать логин и пароль", 448, 34, 206, 28);
-            _btnCopyCreds.Click += delegate { CopySavedSummary(); };
-            _pnlDone.Controls.Add(_btnCopyCreds);
-        }
-
-        private Panel CreateCard(int x, int y, int w, int h, Control parent)
-        {
-            Panel p = new Panel();
-            p.Location = new Point(x, y);
-            p.Size = new Size(w, h);
-            p.BackColor = CardColor;
-            p.Paint += delegate(object s, PaintEventArgs ev)
-            {
-                using (Pen pen = new Pen(BorderColor))
-                {
-                    ev.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1);
-                }
-            };
-            parent.Controls.Add(p);
             return p;
         }
 
-        private void AddCardTitle(Control parent, string text, int x, int y)
+        private Panel BuildPageDone()
         {
-            Label l = new Label();
-            l.Text = text;
-            l.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
-            l.ForeColor = TextColor;
-            l.Location = new Point(x, y);
-            l.Size = new Size(640, 20);
-            parent.Controls.Add(l);
+            Panel p = new Panel();
+            AddPageHeader(p, "HomeMusic установлен!", "Сервер и настольное приложение готовы к работе.");
+
+            RoundPanel cardInfo = new RoundPanel();
+            cardInfo.Location = new Point(28, 96);
+            cardInfo.Size = new Size(574, 178);
+            p.Controls.Add(cardInfo);
+
+            _lblDoneCreds = new Label();
+            _lblDoneCreds.Font = new Font("Segoe UI", 9.5f);
+            _lblDoneCreds.ForeColor = Theme.TextPrimary;
+            _lblDoneCreds.Location = new Point(16, 14);
+            _lblDoneCreds.Size = new Size(542, 74);
+            cardInfo.Controls.Add(_lblDoneCreds);
+
+            _lblDoneLan = new Label();
+            _lblDoneLan.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            _lblDoneLan.ForeColor = Theme.Accent;
+            _lblDoneLan.Location = new Point(16, 94);
+            _lblDoneLan.Size = new Size(542, 24);
+            cardInfo.Controls.Add(_lblDoneLan);
+
+            ModernButton btnCopy = new ModernButton();
+            btnCopy.Text = "Скопировать логин и адреса";
+            btnCopy.Location = new Point(16, 128);
+            btnCopy.Size = new Size(230, 34);
+            btnCopy.Click += delegate { CopySavedSummary(btnCopy); };
+            cardInfo.Controls.Add(btnCopy);
+
+            RoundPanel cardNext = new RoundPanel();
+            cardNext.Location = new Point(28, 290);
+            cardNext.Size = new Size(574, 108);
+            p.Controls.Add(cardNext);
+
+            Label lNext = new Label();
+            lNext.Text = "1) Создайте аккаунт в Navidrome (логин и пароль выше)   →   2) Запустите HomeMusic";
+            lNext.ForeColor = Theme.TextMuted;
+            lNext.Location = new Point(16, 14);
+            lNext.Size = new Size(542, 24);
+            cardNext.Controls.Add(lNext);
+
+            ModernButton btnNav = new ModernButton();
+            btnNav.Text = "1. Открыть Navidrome (4533)";
+            btnNav.Location = new Point(16, 48);
+            btnNav.Size = new Size(236, 40);
+            btnNav.Click += delegate { Process.Start(new ProcessStartInfo("http://localhost:4533") { UseShellExecute = true }); };
+            cardNext.Controls.Add(btnNav);
+
+            ModernButton btnApp = new ModernButton();
+            btnApp.IsPrimary = true;
+            btnApp.Text = "2. Запустить HomeMusic";
+            btnApp.Location = new Point(268, 48);
+            btnApp.Size = new Size(290, 40);
+            btnApp.Click += delegate { LaunchDesktopApp(); };
+            cardNext.Controls.Add(btnApp);
+
+            return p;
         }
 
-        private void AddFieldLabel(Control parent, string text, int x, int y, int w)
+        private void ShowStep(int idx)
         {
-            Label l = new Label();
-            l.Text = text;
-            l.ForeColor = MutedColor;
-            l.Location = new Point(x, y);
-            l.Size = new Size(w, 20);
-            parent.Controls.Add(l);
-        }
-
-        private Label CreateBadgeLabel(Control parent, string text, int x, int y, int w)
-        {
-            Label l = new Label();
-            l.Text = text;
-            l.ForeColor = MutedColor;
-            l.Location = new Point(x, y);
-            l.Size = new Size(w, 20);
-            parent.Controls.Add(l);
-            return l;
-        }
-
-        private TextBox CreateTextBox(int x, int y, int w, string text)
-        {
-            TextBox tb = new TextBox();
-            tb.Location = new Point(x, y);
-            tb.Size = new Size(w, 23);
-            tb.BackColor = InputColor;
-            tb.ForeColor = TextColor;
-            tb.BorderStyle = BorderStyle.FixedSingle;
-            tb.Text = text;
-            return tb;
-        }
-
-        private CheckBox CreateCheckBox(string text, int x, int y, int w, bool isChecked)
-        {
-            CheckBox cb = new CheckBox();
-            cb.Text = text;
-            cb.Location = new Point(x, y);
-            cb.Size = new Size(w, 22);
-            cb.ForeColor = TextColor;
-            cb.Checked = isChecked;
-            return cb;
-        }
-
-        private Button CreateSecondaryButton(string text, int x, int y, int w, int h)
-        {
-            Button b = new Button();
-            b.Text = text;
-            b.Location = new Point(x, y);
-            b.Size = new Size(w, h);
-            b.FlatStyle = FlatStyle.Flat;
-            b.FlatAppearance.BorderColor = BorderColor;
-            b.BackColor = InputColor;
-            b.ForeColor = TextColor;
-            b.Cursor = Cursors.Hand;
-            return b;
-        }
-
-        private LinkLabel CreateLinkLabel(string text, int x, int y, int w)
-        {
-            LinkLabel ll = new LinkLabel();
-            ll.Text = text;
-            ll.Location = new Point(x, y);
-            ll.Size = new Size(w, 18);
-            ll.LinkColor = AccentColor;
-            ll.ActiveLinkColor = Color.White;
-            ll.TextAlign = ContentAlignment.TopRight;
-            return ll;
-        }
-
-        private void BrowseFolder(TextBox target, string desc)
-        {
-            using (FolderBrowserDialog fbd = new FolderBrowserDialog())
+            _stepIndex = idx;
+            for (int i = 0; i < _pages.Length; i++)
             {
-                fbd.Description = desc;
-                if (Directory.Exists(target.Text)) fbd.SelectedPath = target.Text;
-                if (fbd.ShowDialog(this) == DialogResult.OK)
+                _pages[i].Visible = (i == idx);
+            }
+            _sidebar.ActiveStep = idx;
+            _sidebar.Invalidate();
+
+            if (idx == 0)
+            {
+                _btnBack.Visible = false;
+                _btnNext.Visible = true;
+                _btnNext.Text = "Далее →";
+                _btnNext.Enabled = !_busy && _hasWsl && !string.IsNullOrEmpty(_resolvedGitExe) && !string.IsNullOrEmpty(_resolvedDockerExe);
+            }
+            else if (idx == 1)
+            {
+                _btnBack.Visible = true;
+                _btnNext.Visible = true;
+                _btnNext.Text = "Далее →";
+                _btnNext.Enabled = !_busy;
+                RefreshServerStateHints();
+            }
+            else if (idx == 2)
+            {
+                _btnBack.Visible = true;
+                _btnNext.Visible = true;
+                _btnNext.Text = "Установить →";
+                _btnNext.Enabled = !_busy;
+                PrefillPublicDiscordIdIfAny();
+            }
+            else if (idx == 3)
+            {
+                _btnBack.Visible = false;
+                _btnNext.Visible = false;
+            }
+            else if (idx == 4)
+            {
+                _btnBack.Visible = false;
+                _btnNext.Visible = true;
+                _btnNext.Text = "Закрыть";
+                _btnNext.Enabled = true;
+            }
+        }
+
+        private void OnNextClicked(object sender, EventArgs e)
+        {
+            if (_busy) return;
+            if (_stepIndex == 0)
+            {
+                ShowStep(1);
+            }
+            else if (_stepIndex == 1)
+            {
+                string s = _txtServerDir.Text.Trim();
+                string m = _txtMusicDir.Text.Trim();
+                if (string.IsNullOrEmpty(s) || string.IsNullOrEmpty(m))
                 {
-                    target.Text = fbd.SelectedPath;
+                    MessageBox.Show("Укажите папку сервера и папку музыки.", "HomeMusic", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                if (string.IsNullOrWhiteSpace(_txtAdminUser.Text) || string.IsNullOrEmpty(_txtAdminPass.Text))
+                {
+                    MessageBox.Show("Укажите логин и пароль администратора.", "HomeMusic", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                ShowStep(2);
+            }
+            else if (_stepIndex == 2)
+            {
+                if (_tglSmtp.Checked && (string.IsNullOrWhiteSpace(_txtSmtpUser.Text) || string.IsNullOrWhiteSpace(_txtSmtpPass.Text)))
+                {
+                    MessageBox.Show("Заполните почту Gmail и пароль приложения или выключите переключатель.", "HomeMusic", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                if (_tglDiscord.Checked && string.IsNullOrWhiteSpace(_txtDiscordId.Text))
+                {
+                    MessageBox.Show("Вставьте Discord Application ID или выключите переключатель.", "HomeMusic", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                StartInstallAsync();
+            }
+            else if (_stepIndex == 4)
+            {
+                Close();
+            }
+        }
+
+        private async void BeginInitialProbeAndWarmup()
+        {
+            _btnEnvRefresh.Enabled = false;
+            _btnInstallPrereqs.Enabled = false;
+            if (_stepIndex == 0) _btnNext.Enabled = false;
+            _lblEnvSummary.Text = "Проверяю установленные компоненты...";
+
+            // Pre-download release zip payload silently in background while user inspects Step 1-2
+            lock (_payloadLock)
+            {
+                if (_prewarmPayloadTask == null)
+                {
+                    _prewarmPayloadTask = Task.Run(delegate { return EnsurePayloadDirectory(); });
                 }
             }
-        }
 
-        private void ShowGmailHelp()
-        {
-            DialogResult res = MessageBox.Show(
-                "Как настроить вход по почте через Gmail (1 минута):\n\n" +
-                "1. Включите двухэтапную проверку в аккаунте Google.\n" +
-                "2. Откройте страницу «Пароли приложений» (нажмите ОК, чтобы открыть).\n" +
-                "3. Создайте пароль (например, с названием HomeMusic) и вставьте 16 букв в поле «Пароль прилож.».\n\n" +
-                "Открыть страницу Google App Passwords в браузере?",
-                "Настройка Gmail SMTP",
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Information);
-            if (res == DialogResult.Yes)
+            await Task.Run(delegate
             {
-                Process.Start(new ProcessStartInfo(AppPasswordsUrl) { UseShellExecute = true });
+                ProbeEnvironment();
+                // If Docker Desktop is installed on disk but stopped, start it quietly in background now!
+                if (!_dockerRunning && !string.IsNullOrEmpty(_resolvedDockerDesktop))
+                {
+                    _dockerStarting = true;
+                    try { Process.Start(new ProcessStartInfo(_resolvedDockerDesktop) { UseShellExecute = true }); } catch { }
+                }
+            });
+
+            UpdateEnvPageUi();
+
+            if (_dockerStarting && !_dockerRunning)
+            {
+                await Task.Run(delegate
+                {
+                    for (int i = 0; i < 45; i++)
+                    {
+                        Thread.Sleep(1500);
+                        string dummy;
+                        if (RunProcessCapture(_resolvedDockerExe, "info", 3000, out dummy) == 0)
+                        {
+                            _dockerRunning = true;
+                            _dockerStarting = false;
+                            CheckExistingServerRunning();
+                            break;
+                        }
+                    }
+                    _dockerStarting = false;
+                });
+                UpdateEnvPageUi();
             }
         }
 
-        private void ShowDiscordHelp()
-        {
-            DialogResult res = MessageBox.Show(
-                "Как получить Discord Application ID (1 минута):\n\n" +
-                "1. Откройте Discord Developer Portal и войдите в аккаунт.\n" +
-                "2. Нажмите New Application и введите имя: HomeMusic\n" +
-                "3. На вкладке General Information нажмите Copy под Application ID.\n" +
-                "4. Вставьте это число в поле «Discord App ID».\n\n" +
-                "Открыть Discord Developer Portal сейчас?",
-                "Настройка Discord Rich Presence",
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Information);
-            if (res == DialogResult.Yes)
-            {
-                Process.Start(new ProcessStartInfo(DiscordPortalUrl) { UseShellExecute = true });
-            }
-        }
-
-        private void SetBusy(bool busy)
-        {
-            _busy = busy;
-            _btnInstall.Enabled = !busy;
-            _btnRefreshEnv.Enabled = !busy;
-            _btnFixPrereqs.Enabled = !busy && (!_hasWsl || string.IsNullOrEmpty(_resolvedGitExe) || string.IsNullOrEmpty(_resolvedDockerExe) || !_hasWebView2);
-        }
-
-        private void AppendLog(string line)
+        private void UpdateEnvPageUi()
         {
             if (IsDisposed) return;
-            if (InvokeRequired)
+
+            SetBadge(_badgeWsl, _hasWsl ? "Готов" : "Не установлен", _hasWsl);
+            SetBadge(_badgeGit, !string.IsNullOrEmpty(_resolvedGitExe) ? "Найден" : "Не найден", !string.IsNullOrEmpty(_resolvedGitExe));
+            if (_dockerRunning)
             {
-                BeginInvoke((Action<string>)AppendLog, line);
-                return;
+                SetBadge(_badgeDocker, "Запущен", true);
             }
-            if (!string.IsNullOrEmpty(line))
+            else if (_dockerStarting)
             {
-                _txtLog.AppendText(line + Environment.NewLine);
+                SetBadge(_badgeDocker, "Запускается...", true);
+            }
+            else if (!string.IsNullOrEmpty(_resolvedDockerExe))
+            {
+                SetBadge(_badgeDocker, "Выключен", true);
+            }
+            else
+            {
+                SetBadge(_badgeDocker, "Не установлен", false);
+            }
+            SetBadge(_badgeWebView2, _hasWebView2 ? "Готов" : "Отсутствует", _hasWebView2);
+
+            bool coreReady = _hasWsl && !string.IsNullOrEmpty(_resolvedGitExe) && !string.IsNullOrEmpty(_resolvedDockerExe);
+            bool anyMissing = !coreReady || !_hasWebView2;
+
+            _btnEnvRefresh.Enabled = !_busy;
+            _btnInstallPrereqs.Visible = anyMissing;
+            _btnInstallPrereqs.Enabled = !_busy && anyMissing;
+
+            if (coreReady && _hasWebView2)
+            {
+                _lblEnvSummary.Text = "Все компоненты на месте — нажмите «Далее →»!";
+                _lblEnvSummary.ForeColor = Theme.Accent;
+            }
+            else if (coreReady)
+            {
+                _lblEnvSummary.Text = "Основные компоненты готовы. WebView2 можно доустановить кнопкой ниже.";
+                _lblEnvSummary.ForeColor = Theme.Warn;
+            }
+            else
+            {
+                _lblEnvSummary.Text = "Установите недостающие компоненты кнопкой ниже, затем продолжите.";
+                _lblEnvSummary.ForeColor = Theme.Warn;
+            }
+
+            if (_stepIndex == 0)
+            {
+                _btnNext.Enabled = !_busy && coreReady;
             }
         }
 
-        private void SetStatus(string text, int pct)
+        private static void SetBadge(Label lbl, string text, bool ok)
         {
-            if (IsDisposed) return;
-            if (InvokeRequired)
-            {
-                BeginInvoke((Action<string, int>)SetStatus, text, pct);
-                return;
-            }
-            _lblStatus.Text = text;
-            if (pct >= 0 && pct <= 100) _progress.Value = pct;
-        }
-
-        private async void RefreshEnvironmentAsync()
-        {
-            SetStatus("Проверяю систему...", 0);
-            await Task.Run(delegate { ProbeEnvironment(); });
-            UpdateEnvUi();
-            SetStatus("Готово к установке.", 0);
+            lbl.Text = text;
+            lbl.ForeColor = ok ? Theme.Accent : Theme.Warn;
+            lbl.BackColor = ok ? Theme.PillOkBg : Theme.PillWarnBg;
         }
 
         private void ProbeEnvironment()
@@ -550,8 +1304,7 @@ namespace HomeMusicSetup
             try
             {
                 string outWsl;
-                int rc = RunProcessCapture("wsl.exe", "--status", 4000, out outWsl);
-                if (rc == 0) _hasWsl = true;
+                if (RunProcessCapture("wsl.exe", "--status", 4000, out outWsl) == 0) _hasWsl = true;
             }
             catch
             {
@@ -580,76 +1333,84 @@ namespace HomeMusicSetup
             if (!string.IsNullOrEmpty(_resolvedDockerExe))
             {
                 string dummy;
-                _dockerRunning = RunProcessCapture(_resolvedDockerExe, "info", 5000, out dummy) == 0;
+                _dockerRunning = RunProcessCapture(_resolvedDockerExe, "info", 4000, out dummy) == 0;
             }
 
             _hasWebView2 = CheckWebView2Installed();
+            CheckExistingServerRunning();
         }
 
-        private static bool CheckWebView2Installed()
+        private void CheckExistingServerRunning()
         {
-            string[] regPaths = new string[]
+            _serverContainersReady = false;
+            try
             {
-                @"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
-                @"SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
-            };
-            foreach (string p in regPaths)
-            {
-                try
+                string sDir = _txtServerDir != null ? _txtServerDir.Text.Trim() : "";
+                if (!string.IsNullOrEmpty(sDir)
+                    && File.Exists(Path.Combine(sDir, "docker-compose.yml"))
+                    && File.Exists(Path.Combine(sDir, ".env"))
+                    && _dockerRunning
+                    && !string.IsNullOrEmpty(_resolvedDockerExe))
                 {
-                    using (RegistryKey k = Registry.LocalMachine.OpenSubKey(p))
+                    string outPs;
+                    int rc = RunProcessCaptureInDir(_resolvedDockerExe, "compose ps --status running -q", sDir, 4000, out outPs);
+                    if (rc == 0 && !string.IsNullOrEmpty(outPs.Trim()))
                     {
-                        if (k != null && !string.IsNullOrEmpty(k.GetValue("pv") as string)) return true;
+                        _serverContainersReady = true;
                     }
-                    using (RegistryKey k = Registry.CurrentUser.OpenSubKey(p))
-                    {
-                        if (k != null && !string.IsNullOrEmpty(k.GetValue("pv") as string)) return true;
-                    }
-                }
-                catch
-                {
                 }
             }
-            return false;
+            catch
+            {
+            }
         }
 
-        private void UpdateEnvUi()
+        private void RefreshServerStateHints()
         {
-            if (IsDisposed) return;
-            _lblWsl.Text = _hasWsl ? "WSL2: установлен" : "WSL2: отсутствует";
-            _lblWsl.ForeColor = _hasWsl ? AccentColor : WarnColor;
-
-            _lblGit.Text = !string.IsNullOrEmpty(_resolvedGitExe) ? "Git: найден" : "Git: не найден";
-            _lblGit.ForeColor = !string.IsNullOrEmpty(_resolvedGitExe) ? AccentColor : WarnColor;
-
-            if (_dockerRunning)
+            if (_cardFastMode == null || _txtServerDir == null) return;
+            string sDir = _txtServerDir.Text.Trim();
+            bool hasEnv = !string.IsNullOrEmpty(sDir) && File.Exists(Path.Combine(sDir, ".env")) && File.Exists(Path.Combine(sDir, "docker-compose.yml"));
+            _cardFastMode.Visible = hasEnv;
+            if (hasEnv)
             {
-                _lblDocker.Text = "Docker: запущен";
-                _lblDocker.ForeColor = AccentColor;
+                _lblFastModeTitle.Text = _serverContainersReady
+                    ? "Сервер уже работает — быстро обновить только плеер (< 2 сек)"
+                    : "Сервер уже настроен — пропустить пересборку образов если возможно";
             }
-            else if (!string.IsNullOrEmpty(_resolvedDockerExe))
-            {
-                _lblDocker.Text = "Docker: установлен (выкл)";
-                _lblDocker.ForeColor = AccentColor;
-            }
-            else
-            {
-                _lblDocker.Text = "Docker: не установлен";
-                _lblDocker.ForeColor = WarnColor;
-            }
+        }
 
-            _lblWebView2.Text = _hasWebView2 ? "WebView2: готов" : "WebView2: отсутствует";
-            _lblWebView2.ForeColor = _hasWebView2 ? AccentColor : WarnColor;
-
-            bool needPrereqs = !_hasWsl || string.IsNullOrEmpty(_resolvedGitExe) || string.IsNullOrEmpty(_resolvedDockerExe) || !_hasWebView2;
-            _btnFixPrereqs.Enabled = !_busy && needPrereqs;
+        private void PrefillPublicDiscordIdIfAny()
+        {
+            if (!string.IsNullOrWhiteSpace(_txtDiscordId.Text)) return;
+            try
+            {
+                string cfgPath = Path.Combine(_txtServerDir.Text.Trim(), @"desktop-app\homemusic.json");
+                if (!File.Exists(cfgPath)) return;
+                JavaScriptSerializer ser = new JavaScriptSerializer();
+                Dictionary<string, object> d = ser.DeserializeObject(File.ReadAllText(cfgPath, Encoding.UTF8)) as Dictionary<string, object>;
+                if (d != null && d.ContainsKey("discordClientId") && d["discordClientId"] is string)
+                {
+                    string id = ((string)d["discordClientId"]).Trim();
+                    if (!string.IsNullOrEmpty(id))
+                    {
+                        _txtDiscordId.Text = id;
+                        _tglDiscord.Checked = true;
+                    }
+                }
+            }
+            catch
+            {
+            }
         }
 
         private async void InstallPrerequisitesAsync()
         {
-            SetBusy(true);
-            _txtLog.Clear();
-            SetStatus("Устанавливаю недостающие компоненты...", 10);
+            _busy = true;
+            _btnEnvRefresh.Enabled = false;
+            _btnInstallPrereqs.Enabled = false;
+            _btnNext.Enabled = false;
+            _lblEnvSummary.Text = "Запущена установка недостающих компонентов...";
+            _lblEnvSummary.ForeColor = Theme.TextMuted;
 
             try
             {
@@ -661,27 +1422,26 @@ namespace HomeMusicSetup
                 ps.AppendLine("$ErrorActionPreference = 'Continue'");
                 if (!_hasWsl)
                 {
-                    ps.AppendLine("Write-Host '--- Установка WSL2 ---'");
+                    ps.AppendLine("Write-Host '=== Установка WSL2 ==='");
                     ps.AppendLine("wsl --install --no-distribution");
                 }
                 if (string.IsNullOrEmpty(_resolvedGitExe))
                 {
-                    ps.AppendLine("Write-Host '--- Установка Git ---'");
+                    ps.AppendLine("Write-Host '=== Установка Git ==='");
                     if (nonC) ps.AppendLine("winget install --id Git.Git --exact --accept-source-agreements --accept-package-agreements --location \"" + Path.Combine(targetRoot, "Git") + "\"");
                     else ps.AppendLine("winget install --id Git.Git --exact --accept-source-agreements --accept-package-agreements");
                 }
                 if (!_hasWebView2)
                 {
-                    ps.AppendLine("Write-Host '--- Установка Edge WebView2 Runtime ---'");
+                    ps.AppendLine("Write-Host '=== Установка Edge WebView2 Runtime ==='");
                     ps.AppendLine("winget install --id Microsoft.EdgeWebView2Runtime --exact --accept-source-agreements --accept-package-agreements");
                 }
                 if (string.IsNullOrEmpty(_resolvedDockerExe))
                 {
-                    ps.AppendLine("Write-Host '--- Установка Docker Desktop ---'");
+                    ps.AppendLine("Write-Host '=== Установка Docker Desktop ==='");
                     if (nonC)
                     {
                         string instPath = Path.Combine(Path.GetTempPath(), "DockerDesktopInstaller.exe");
-                        ps.AppendLine("Write-Host 'Скачиваю официальный Docker Desktop Installer...'");
                         ps.AppendLine("curl.exe -fL -o '" + instPath + "' 'https://desktop.docker.com/win/main/amd64/Docker%20Desktop%20Installer.exe'");
                         ps.AppendLine("if ($LASTEXITCODE -eq 0) {");
                         ps.AppendLine("  Start-Process -Wait -FilePath '" + instPath + "' -ArgumentList 'install','--accept-license','--backend=wsl-2','--installation-dir=" + Path.Combine(targetRoot, @"Docker\Docker") + "','--wsl-default-data-root=" + Path.Combine(targetRoot, @"Docker\wsl") + "'");
@@ -694,13 +1454,12 @@ namespace HomeMusicSetup
                     }
                 }
                 ps.AppendLine("Write-Host ''");
-                ps.AppendLine("Write-Host 'Готово. Если Windows попросила перезагрузку для WSL2 — перезагрузите ПК и снова запустите установщик.'");
-                ps.AppendLine("Read-Host 'Нажмите Enter, чтобы закрыть окно'");
+                ps.AppendLine("Write-Host 'Готово! Если Windows запросила перезагрузку для WSL2 — перезагрузите ПК.'");
+                ps.AppendLine("Read-Host 'Нажмите Enter для возврата в мастер'");
 
                 string tempPs = Path.Combine(Path.GetTempPath(), "hm_prereqs_" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".ps1");
                 File.WriteAllText(tempPs, ps.ToString(), new UTF8Encoding(true));
 
-                AppendLog("Запуск установки недостающих компонентов от имени администратора...");
                 await Task.Run(delegate
                 {
                     ProcessStartInfo psi = new ProcessStartInfo();
@@ -715,19 +1474,66 @@ namespace HomeMusicSetup
                     try { File.Delete(tempPs); } catch { }
                     ProbeEnvironment();
                 });
-
-                UpdateEnvUi();
-                SetStatus("Проверка компонентов завершена.", 100);
             }
             catch (Exception ex)
             {
-                AppendLog("Ошибка установки компонентов: " + ex.Message);
-                SetStatus("Установка компонентов отменена или завершилась с ошибкой.", 0);
+                MessageBox.Show("Не удалось установить компоненты:\n" + ex.Message, "HomeMusic Setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             finally
             {
-                SetBusy(false);
+                _busy = false;
+                UpdateEnvPageUi();
             }
+        }
+
+        private void SetInstallStage(int stageIdx, int pct, string headline)
+        {
+            if (IsDisposed) return;
+            if (InvokeRequired)
+            {
+                BeginInvoke((Action<int, int, string>)SetInstallStage, stageIdx, pct, headline);
+                return;
+            }
+            _progressBar.Value = pct;
+            _lblProgressPct.Text = pct + "%";
+            _lblProgressHeadline.Text = headline;
+
+            string[] baseTexts = new string[]
+            {
+                "Подготовка файлов и запуск Docker Desktop",
+                "Настройка и запуск музыкального сервера",
+                "Установка плеера HomeMusic.exe и ярлыка",
+                "Проверка запуска и конфигурации"
+            };
+            for (int i = 0; i < _stageLabels.Length; i++)
+            {
+                if (i < stageIdx)
+                {
+                    _stageLabels[i].Text = "✓  " + baseTexts[i];
+                    _stageLabels[i].ForeColor = Theme.Accent;
+                }
+                else if (i == stageIdx)
+                {
+                    _stageLabels[i].Text = "●  " + baseTexts[i];
+                    _stageLabels[i].ForeColor = Theme.TextPrimary;
+                }
+                else
+                {
+                    _stageLabels[i].Text = "○  " + baseTexts[i];
+                    _stageLabels[i].ForeColor = Theme.TextMuted;
+                }
+            }
+        }
+
+        private void AppendLog(string line)
+        {
+            if (IsDisposed || string.IsNullOrEmpty(line)) return;
+            if (InvokeRequired)
+            {
+                BeginInvoke((Action<string>)AppendLog, line);
+                return;
+            }
+            _txtLog.AppendText(line + Environment.NewLine);
         }
 
         private async void StartInstallAsync()
@@ -736,93 +1542,49 @@ namespace HomeMusicSetup
             string musicDir = _txtMusicDir.Text.Trim();
             string adminUser = _txtAdminUser.Text.Trim();
             string adminPass = _txtAdminPass.Text;
-            bool useSmtp = _chkSmtp.Checked;
+            bool useSmtp = _tglSmtp.Checked;
             string smtpUser = useSmtp ? _txtSmtpUser.Text.Trim() : "";
             string smtpPass = useSmtp ? (_txtSmtpPass.Text ?? "").Replace(" ", "").Trim() : "";
-            bool useDiscord = _chkDiscord.Checked;
+            bool useDiscord = _tglDiscord.Checked;
             string discordId = useDiscord ? _txtDiscordId.Text.Trim() : "";
-            bool createShortcut = _chkShortcut.Checked;
-            bool openFirewall = _chkFirewall.Checked;
+            bool createShortcut = _tglShortcut.Checked;
+            bool openFirewall = _tglFirewall.Checked;
+            bool fastSkipDocker = _cardFastMode.Visible && _tglFastMode.Checked;
 
-            if (string.IsNullOrEmpty(serverDir) || string.IsNullOrEmpty(musicDir))
-            {
-                MessageBox.Show("Укажите папку сервера и папку музыки.", "HomeMusic", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-            if (string.IsNullOrEmpty(adminUser) || string.IsNullOrEmpty(adminPass))
-            {
-                MessageBox.Show("Укажите логин и пароль администратора.", "HomeMusic", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-            if (useSmtp && (string.IsNullOrEmpty(smtpUser) || string.IsNullOrEmpty(smtpPass)))
-            {
-                MessageBox.Show("Заполните Gmail и пароль приложения или снимите галочку входа по почте.", "HomeMusic", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-            if (useDiscord && string.IsNullOrEmpty(discordId))
-            {
-                MessageBox.Show("Вставьте Discord Application ID или снимите галочку интеграции Discord.", "HomeMusic", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
-            SetBusy(true);
-            _pnlDone.Visible = false;
+            _busy = true;
             _txtLog.Clear();
+            ShowStep(3);
 
             try
             {
-                await Task.Run(delegate
-                {
-                    ProbeEnvironment();
-                });
-                UpdateEnvUi();
+                // Stage 0: Payload + Docker Desktop
+                SetInstallStage(0, 12, "Подготовка файлов и проверка Docker...");
+                string payloadDir = await _prewarmPayloadTask;
+                AppendLog("Файлы готовы: " + payloadDir);
 
-                if (string.IsNullOrEmpty(_resolvedGitExe) || string.IsNullOrEmpty(_resolvedDockerExe) || !_hasWsl)
-                {
-                    MessageBox.Show(
-                        "Не найдены обязательные компоненты (WSL2 / Git / Docker Desktop).\n" +
-                        "Нажмите кнопку «Доустановить недостающие компоненты» выше и затем повторите установку.",
-                        "Необходимы компоненты", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    SetStatus("Установите недостающие компоненты (WSL2 / Git / Docker).", 0);
-                    return;
-                }
-
-                // 1. Ensure Docker Desktop is running
                 if (!_dockerRunning && !string.IsNullOrEmpty(_resolvedDockerDesktop))
                 {
-                    SetStatus("1/5 Запускаю Docker Desktop...", 15);
-                    AppendLog("Docker Desktop не запущен — запускаю " + _resolvedDockerDesktop + "...");
-                    Process.Start(new ProcessStartInfo(_resolvedDockerDesktop) { UseShellExecute = true });
-
-                    bool started = false;
-                    for (int i = 0; i < 90; i++)
+                    SetInstallStage(0, 22, "Ожидание запуска Docker Desktop...");
+                    await Task.Run(delegate
                     {
-                        Thread.Sleep(2000);
-                        string dummy;
-                        if (RunProcessCapture(_resolvedDockerExe, "info", 4000, out dummy) == 0)
+                        for (int i = 0; i < 80; i++)
                         {
-                            started = true;
-                            break;
+                            string dummy;
+                            if (RunProcessCapture(_resolvedDockerExe, "info", 4000, out dummy) == 0)
+                            {
+                                _dockerRunning = true;
+                                return;
+                            }
+                            Thread.Sleep(1500);
                         }
-                    }
-                    if (!started)
-                    {
-                        throw new Exception("Docker Desktop не запустился за 3 минуты. Откройте его вручную и повторите.");
-                    }
-                    _dockerRunning = true;
-                    UpdateEnvUi();
+                        throw new Exception("Docker Desktop не запустился вовремя. Откройте его вручную и повторите.");
+                    });
                 }
 
-                // 2. Locate or download release payload
-                SetStatus("2/5 Подготовка файлов приложения...", 30);
-                string payloadDir = await Task.Run(delegate { return EnsurePayloadDirectory(); });
-                AppendLog("Пакет файлов: " + payloadDir);
-
-                // 3. Open firewall if requested (elevated once)
+                // Firewall if requested
                 if (openFirewall)
                 {
-                    SetStatus("3/5 Настройка правил брандмауэра...", 42);
-                    AppendLog("Открываю порты 4533 и 8080 в брандмауэре Windows (Private)...");
+                    AppendLog("Открываю порты 4533 и 8080 (Private)...");
                     try
                     {
                         string fwCmd = "-NoProfile -Command \"New-NetFirewallRule -DisplayName 'HomeMusic Navidrome (4533)' -Direction Inbound -Protocol TCP -LocalPort 4533 -Action Allow -Profile Private -ErrorAction SilentlyContinue | Out-Null; New-NetFirewallRule -DisplayName 'HomeMusic Hub (8080)' -Direction Inbound -Protocol TCP -LocalPort 8080 -Action Allow -Profile Private -ErrorAction SilentlyContinue | Out-Null\"";
@@ -830,10 +1592,7 @@ namespace HomeMusicSetup
                         fwPsi.Verb = "runas";
                         fwPsi.UseShellExecute = true;
                         fwPsi.WindowStyle = ProcessWindowStyle.Hidden;
-                        using (Process p = Process.Start(fwPsi))
-                        {
-                            if (p != null) p.WaitForExit();
-                        }
+                        using (Process p = Process.Start(fwPsi)) { if (p != null) p.WaitForExit(); }
                     }
                     catch (Exception fwEx)
                     {
@@ -841,8 +1600,8 @@ namespace HomeMusicSetup
                     }
                 }
 
-                // 4. Run server installer script
-                SetStatus("3/5 Разворачивание сервера HomeMusic (Docker, первый запуск ~2-4 мин)...", 55);
+                // Stage 1: Server install / fast update
+                SetInstallStage(1, 45, fastSkipDocker ? "Быстрое обновление параметров сервера..." : "Запуск музыкального сервера HomeMusic...");
                 await Task.Run(delegate
                 {
                     string installPs = Path.Combine(payloadDir, @"scripts\install-server.ps1");
@@ -861,6 +1620,7 @@ namespace HomeMusicSetup
                         script.Append("; SmtpPassword = ").Append(PsQuote(smtpPass));
                         if (envExisted) script.Append("; UpdateSmtp = $true");
                     }
+                    if (fastSkipDocker) script.Append("; SkipDockerIfRunning = $true");
                     script.AppendLine(" }");
                     script.AppendLine("& " + PsQuote(installPs) + " @p");
                     script.AppendLine("if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }");
@@ -870,7 +1630,7 @@ namespace HomeMusicSetup
                     try
                     {
                         int exitCode = RunProcessStreaming("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + runner + "\"");
-                        if (exitCode != 0) throw new Exception("Скрипт установки сервера завершился с кодом " + exitCode);
+                        if (exitCode != 0) throw new Exception("Ошибка установки сервера (код " + exitCode + "). Откройте подробный журнал ниже.");
                     }
                     finally
                     {
@@ -878,8 +1638,8 @@ namespace HomeMusicSetup
                     }
                 });
 
-                // 5. Install desktop-app, generate icon, write config, create shortcut
-                SetStatus("4/5 Установка настольного приложения HomeMusic.exe...", 85);
+                // Stage 2: Fast desktop-app copy (already carries embedded icon, zero csc rebuild delay)
+                SetInstallStage(2, 82, "Копирование плеера HomeMusic.exe и создание ярлыка...");
                 string desktopAppDir = Path.Combine(serverDir, "desktop-app");
                 await Task.Run(delegate
                 {
@@ -896,58 +1656,22 @@ namespace HomeMusicSetup
                     foreach (string name in binaries)
                     {
                         string src = Path.Combine(payloadDir, name);
-                        if (!File.Exists(src)) src = Path.Combine(payloadDir, @"desktop-app\" + name);
-                        if (!File.Exists(src)) throw new Exception("Не найден файл в пакете релиза: " + name);
+                        if (!File.Exists(src)) throw new Exception("Не найден файл: " + name);
                         File.Copy(src, Path.Combine(desktopAppDir, name), true);
                     }
 
+                    // Keep original PNG untouched inside desktop-app\assets
+                    string pngSrc = Path.Combine(payloadDir, @"assets\homemusic.png");
+                    if (File.Exists(pngSrc))
+                    {
+                        string dstAssets = Path.Combine(desktopAppDir, "assets");
+                        Directory.CreateDirectory(dstAssets);
+                        File.Copy(pngSrc, Path.Combine(dstAssets, "homemusic.png"), true);
+                    }
+
                     string srcCs = Path.Combine(payloadDir, @"src\HomeMusicApp.cs");
-                    if (File.Exists(srcCs))
-                    {
-                        File.Copy(srcCs, Path.Combine(desktopAppDir, "HomeMusicApp.cs"), true);
-                    }
+                    if (File.Exists(srcCs)) File.Copy(srcCs, Path.Combine(desktopAppDir, "HomeMusicApp.cs"), true);
 
-                    // Copy icon from archive/repo or generate homemusic.ico from PNG
-                    string icoDst = Path.Combine(desktopAppDir, "homemusic.ico");
-                    string icoRootDst = Path.Combine(serverDir, "homemusic.ico");
-                    string payloadIco = Path.Combine(payloadDir, "homemusic.ico");
-                    if (!File.Exists(payloadIco)) payloadIco = Path.Combine(payloadDir, @"assets\homemusic.ico");
-                    string payloadPng = Path.Combine(payloadDir, @"assets\homemusic.png");
-                    if (!File.Exists(payloadPng)) payloadPng = Path.Combine(payloadDir, "homemusic.png");
-                    string iconPng = File.Exists(payloadPng) ? payloadPng : Path.Combine(serverDir, @"web\public\icons\icon-512.png");
-                    if (File.Exists(payloadIco))
-                    {
-                        File.Copy(payloadIco, icoDst, true);
-                        File.Copy(icoDst, icoRootDst, true);
-                        AppendLog("Иконка скопирована: " + icoDst);
-                    }
-                    else if (File.Exists(iconPng))
-                    {
-                        CreateIcoFromPng(iconPng, icoDst);
-                        File.Copy(icoDst, icoRootDst, true);
-                        AppendLog("Создана иконка приложения: " + icoDst);
-                    }
-
-                    // Recompile HomeMusic.exe locally if .NET csc.exe is present so .exe itself embeds the icon
-                    string csc = @"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe";
-                    string localCs = Path.Combine(desktopAppDir, "HomeMusicApp.cs");
-                    if (File.Exists(csc) && File.Exists(localCs) && File.Exists(icoDst))
-                    {
-                        string compileOut;
-                        string compileArgs = "/nologo /target:winexe /platform:x64 /optimize+ /utf8output "
-                            + "/win32icon:\"" + icoDst + "\" "
-                            + "/out:\"" + Path.Combine(desktopAppDir, "HomeMusic.exe") + "\" "
-                            + "/r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll "
-                            + "/r:\"" + Path.Combine(desktopAppDir, "Microsoft.Web.WebView2.Core.dll") + "\" "
-                            + "/r:\"" + Path.Combine(desktopAppDir, "Microsoft.Web.WebView2.WinForms.dll") + "\" "
-                            + "\"" + localCs + "\"";
-                        if (RunProcessCapture(csc, compileArgs, 15000, out compileOut) == 0)
-                        {
-                            AppendLog("Встроена иконка в HomeMusic.exe.");
-                        }
-                    }
-
-                    // Write homemusic.json preserving window / existing unrelated entries if needed
                     JavaScriptSerializer ser = new JavaScriptSerializer();
                     StringBuilder jsonSb = new StringBuilder();
                     jsonSb.AppendLine("{");
@@ -959,32 +1683,44 @@ namespace HomeMusicSetup
                     jsonSb.Append("  \"fallbackCoverUrl\": ").Append(ser.Serialize(FallbackCoverUrl)).AppendLine();
                     jsonSb.AppendLine("}");
                     File.WriteAllText(Path.Combine(desktopAppDir, "homemusic.json"), jsonSb.ToString(), new UTF8Encoding(false));
-                    AppendLog("Конфигурация сохранена: " + Path.Combine(desktopAppDir, "homemusic.json"));
 
                     if (createShortcut)
                     {
+                        string exeTarget = Path.Combine(desktopAppDir, "HomeMusic.exe");
                         string lnkPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "HomeMusic.lnk");
-                        CreateShortcut(lnkPath, Path.Combine(desktopAppDir, "HomeMusic.exe"), desktopAppDir, File.Exists(icoDst) ? icoDst : "");
-                        AppendLog("Ярлык создан: " + lnkPath);
+                        CreateShortcut(lnkPath, exeTarget, desktopAppDir);
                     }
                 });
 
-                SetStatus("5/5 Готово! Сервер и настольное приложение установлены.", 100);
+                // Stage 3: Health verification
+                SetInstallStage(3, 95, "Проверка готовности сервера...");
+                await Task.Run(delegate { WaitForHubBrief(); });
+                SetInstallStage(4, 100, "Готово!");
+
                 string lanIp = GetLocalLanIp();
-                _lblLanInfo.Text = !string.IsNullOrEmpty(lanIp)
-                    ? string.Format("Готово! Для Android в домашней сети: http://{0}:4533 и http://{0}:8080", lanIp)
-                    : "Готово! Нажмите 1, чтобы создать админа в Navidrome, затем 2 — для запуска HomeMusic.";
-                _pnlDone.Visible = true;
+                bool envHadBefore = File.Exists(Path.Combine(serverDir, ".env"));
+                _lblDoneCreds.Text = string.Format(
+                    "Папка сервера: {0}\r\nПапка музыки: {1}\r\nЛогин Navidrome: {2}   |   Пароль: {3}{4}",
+                    serverDir, musicDir, adminUser, adminPass,
+                    envHadBefore ? " (при первом создании)" : "");
+                _lblDoneLan.Text = !string.IsNullOrEmpty(lanIp)
+                    ? string.Format("Для телефона (Android APK): http://{0}:4533 и http://{0}:8080", lanIp)
+                    : "Адреса на ПК: http://localhost:4533 и http://localhost:8080";
+
+                if (IsDisposed) return;
+                _busy = false;
+                ShowStep(4);
             }
             catch (Exception ex)
             {
-                AppendLog("ОШИБКА: " + ex.Message);
-                SetStatus("Установка завершилась с ошибкой.", 0);
-                MessageBox.Show("Установка не завершена:\n" + ex.Message, "HomeMusic Setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            finally
-            {
-                SetBusy(false);
+                _busy = false;
+                _lblProgressHeadline.Text = "Ошибка установки: " + ex.Message;
+                _lblProgressHeadline.ForeColor = Theme.Warn;
+                _txtLog.Visible = true;
+                _lnkToggleLog.Text = "Скрыть подробный журнал ▴";
+                _btnBack.Visible = true;
+                _btnBack.Enabled = true;
+                MessageBox.Show("Не удалось завершить установку:\n" + ex.Message, "HomeMusic Setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
@@ -1000,11 +1736,10 @@ namespace HomeMusicSetup
 
             string cacheRoot = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                @"HomeMusicSetup\payload\v0.1");
+                @"HomeMusicSetup\payload\v0.1.2");
             if (HasLocalPayload(cacheRoot)) return cacheRoot;
 
-            AppendLog("Скачиваю файлы релиза v0.1 с GitHub...");
-            string tmpZip = Path.Combine(Path.GetTempPath(), "HomeMusic-Desktop-v0.1.zip");
+            string tmpZip = Path.Combine(Path.GetTempPath(), "HomeMusic-Desktop-v0.1_" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".zip");
             if (Directory.Exists(cacheRoot)) Directory.Delete(cacheRoot, true);
             Directory.CreateDirectory(cacheRoot);
 
@@ -1026,9 +1761,29 @@ namespace HomeMusicSetup
         private static bool HasLocalPayload(string dir)
         {
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return false;
-            bool hasExe = File.Exists(Path.Combine(dir, "HomeMusic.exe")) || File.Exists(Path.Combine(dir, @"desktop-app\HomeMusic.exe"));
-            bool hasScript = File.Exists(Path.Combine(dir, @"scripts\install-server.ps1")) || File.Exists(Path.Combine(dir, "install-server.ps1"));
-            return hasExe && hasScript;
+            return File.Exists(Path.Combine(dir, "HomeMusic.exe"))
+                && File.Exists(Path.Combine(dir, @"scripts\install-server.ps1"));
+        }
+
+        private static void WaitForHubBrief()
+        {
+            for (int i = 0; i < 15; i++)
+            {
+                try
+                {
+                    HttpWebRequest req = (HttpWebRequest)WebRequest.Create("http://localhost:8080/healthz");
+                    req.Timeout = 1000;
+                    req.Proxy = null;
+                    using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                    {
+                        if (resp.StatusCode == HttpStatusCode.OK) return;
+                    }
+                }
+                catch
+                {
+                }
+                Thread.Sleep(1000);
+            }
         }
 
         private static void StopRunningDesktopApp()
@@ -1036,15 +1791,7 @@ namespace HomeMusicSetup
             bool killed = false;
             foreach (Process p in Process.GetProcessesByName("HomeMusic"))
             {
-                try
-                {
-                    p.Kill();
-                    p.WaitForExit(1500);
-                    killed = true;
-                }
-                catch
-                {
-                }
+                try { p.Kill(); p.WaitForExit(1500); killed = true; } catch { }
             }
             if (killed) Thread.Sleep(350);
         }
@@ -1062,7 +1809,7 @@ namespace HomeMusicSetup
             }
         }
 
-        private void CopySavedSummary()
+        private void CopySavedSummary(ModernButton btn)
         {
             string lan = GetLocalLanIp();
             StringBuilder sb = new StringBuilder();
@@ -1072,10 +1819,61 @@ namespace HomeMusicSetup
             sb.AppendLine("Hub: http://localhost:8080");
             if (!string.IsNullOrEmpty(lan))
             {
-                sb.AppendLine(string.Format("LAN (Android): http://{0}:4533 | http://{0}:8080", lan));
+                sb.AppendLine(string.Format("Android LAN: http://{0}:4533 | http://{0}:8080", lan));
             }
             Clipboard.SetText(sb.ToString());
-            SetStatus("Логин, пароль и адреса скопированы в буфер обмена.", 100);
+            btn.Text = "Скопировано ✓";
+        }
+
+        private void BrowseFolder(TextBox target, string desc)
+        {
+            using (FolderBrowserDialog fbd = new FolderBrowserDialog())
+            {
+                fbd.Description = desc;
+                if (Directory.Exists(target.Text)) fbd.SelectedPath = target.Text;
+                if (fbd.ShowDialog(this) == DialogResult.OK) target.Text = fbd.SelectedPath;
+            }
+        }
+
+        private void ShowGmailHelp()
+        {
+            DialogResult res = MessageBox.Show(
+                "1. Включите двухэтапную проверку в Google-аккаунте.\n" +
+                "2. Создайте пароль приложения (16 букв) на странице App Passwords.\n" +
+                "3. Вставьте адрес Gmail и пароль приложения.\n\n" +
+                "Открыть страницу Google App Passwords?",
+                "Настройка входа по почте", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+            if (res == DialogResult.Yes) Process.Start(new ProcessStartInfo(AppPasswordsUrl) { UseShellExecute = true });
+        }
+
+        private void ShowDiscordHelp()
+        {
+            DialogResult res = MessageBox.Show(
+                "1. Откройте Discord Developer Portal и нажмите New Application.\n" +
+                "2. Назовите его HomeMusic.\n" +
+                "3. В General Information нажмите Copy под Application ID и вставьте сюда.\n\n" +
+                "Открыть Discord Developer Portal?",
+                "Настройка Discord", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+            if (res == DialogResult.Yes) Process.Start(new ProcessStartInfo(DiscordPortalUrl) { UseShellExecute = true });
+        }
+
+        private static bool CheckWebView2Installed()
+        {
+            string[] regPaths = new string[]
+            {
+                @"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+                @"SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+            };
+            foreach (string p in regPaths)
+            {
+                try
+                {
+                    using (RegistryKey k = Registry.LocalMachine.OpenSubKey(p)) { if (k != null && !string.IsNullOrEmpty(k.GetValue("pv") as string)) return true; }
+                    using (RegistryKey k = Registry.CurrentUser.OpenSubKey(p)) { if (k != null && !string.IsNullOrEmpty(k.GetValue("pv") as string)) return true; }
+                }
+                catch { }
+            }
+            return false;
         }
 
         private int RunProcessStreaming(string exe, string args)
@@ -1093,14 +1891,8 @@ namespace HomeMusicSetup
             using (Process p = new Process())
             {
                 p.StartInfo = psi;
-                p.OutputDataReceived += delegate(object s, DataReceivedEventArgs ev)
-                {
-                    if (ev.Data != null) AppendLog(ev.Data);
-                };
-                p.ErrorDataReceived += delegate(object s, DataReceivedEventArgs ev)
-                {
-                    if (ev.Data != null) AppendLog(ev.Data);
-                };
+                p.OutputDataReceived += delegate(object s, DataReceivedEventArgs ev) { if (ev.Data != null) AppendLog(ev.Data); };
+                p.ErrorDataReceived += delegate(object s, DataReceivedEventArgs ev) { if (ev.Data != null) AppendLog(ev.Data); };
                 p.Start();
                 p.BeginOutputReadLine();
                 p.BeginErrorReadLine();
@@ -1111,12 +1903,18 @@ namespace HomeMusicSetup
 
         private static int RunProcessCapture(string exe, string args, int timeoutMs, out string output)
         {
+            return RunProcessCaptureInDir(exe, args, "", timeoutMs, out output);
+        }
+
+        private static int RunProcessCaptureInDir(string exe, string args, string workDir, int timeoutMs, out string output)
+        {
             output = "";
             try
             {
                 ProcessStartInfo psi = new ProcessStartInfo();
                 psi.FileName = exe;
                 psi.Arguments = args;
+                if (!string.IsNullOrEmpty(workDir)) psi.WorkingDirectory = workDir;
                 psi.UseShellExecute = false;
                 psi.CreateNoWindow = true;
                 psi.RedirectStandardOutput = true;
@@ -1124,18 +1922,11 @@ namespace HomeMusicSetup
                 using (Process p = Process.Start(psi))
                 {
                     output = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
-                    if (!p.WaitForExit(timeoutMs))
-                    {
-                        try { p.Kill(); } catch { }
-                        return -1;
-                    }
+                    if (!p.WaitForExit(timeoutMs)) { try { p.Kill(); } catch { } return -1; }
                     return p.ExitCode;
                 }
             }
-            catch
-            {
-                return -1;
-            }
+            catch { return -1; }
         }
 
         private static string FindExe(string name, string[] candidates)
@@ -1149,19 +1940,14 @@ namespace HomeMusicSetup
                     string full = Path.Combine(dir.Trim(), name);
                     if (File.Exists(full)) return full;
                 }
-                catch
-                {
-                }
+                catch { }
             }
             return FirstExisting(candidates);
         }
 
         private static string FirstExisting(string[] candidates)
         {
-            foreach (string c in candidates)
-            {
-                if (!string.IsNullOrEmpty(c) && File.Exists(c)) return c;
-            }
+            foreach (string c in candidates) { if (!string.IsNullOrEmpty(c) && File.Exists(c)) return c; }
             return "";
         }
 
@@ -1174,15 +1960,9 @@ namespace HomeMusicSetup
         {
             const string chars = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
             byte[] buf = new byte[length];
-            using (RandomNumberGenerator rng = RandomNumberGenerator.Create())
-            {
-                rng.GetBytes(buf);
-            }
+            using (RandomNumberGenerator rng = RandomNumberGenerator.Create()) rng.GetBytes(buf);
             char[] result = new char[length];
-            for (int i = 0; i < length; i++)
-            {
-                result[i] = chars[buf[i] % chars.Length];
-            }
+            for (int i = 0; i < length; i++) result[i] = chars[buf[i] % chars.Length];
             return new string(result);
         }
 
@@ -1206,13 +1986,11 @@ namespace HomeMusicSetup
                     }
                 }
             }
-            catch
-            {
-            }
+            catch { }
             return "";
         }
 
-        private static void CreateShortcut(string lnkPath, string targetPath, string workDir, string icoPath)
+        private static void CreateShortcut(string lnkPath, string targetPath, string workDir)
         {
             Type shellType = Type.GetTypeFromProgID("WScript.Shell");
             object shell = Activator.CreateInstance(shellType);
@@ -1221,63 +1999,8 @@ namespace HomeMusicSetup
             scType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, sc, new object[] { targetPath });
             scType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, sc, new object[] { workDir });
             scType.InvokeMember("Description", BindingFlags.SetProperty, null, sc, new object[] { "HomeMusic — настольное приложение" });
-            if (!string.IsNullOrEmpty(icoPath) && File.Exists(icoPath))
-            {
-                scType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, sc, new object[] { icoPath + ",0" });
-            }
+            scType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, sc, new object[] { targetPath + ",0" });
             scType.InvokeMember("Save", BindingFlags.InvokeMethod, null, sc, null);
-        }
-
-        private static void CreateIcoFromPng(string pngPath, string icoPath)
-        {
-            int[] sizes = new int[] { 16, 32, 48, 256 };
-            List<byte[]> frames = new List<byte[]>();
-
-            using (Image src = Image.FromFile(pngPath))
-            {
-                foreach (int sz in sizes)
-                {
-                    using (Bitmap bmp = new Bitmap(sz, sz, PixelFormat.Format32bppArgb))
-                    using (Graphics g = Graphics.FromImage(bmp))
-                    using (MemoryStream ms = new MemoryStream())
-                    {
-                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        g.SmoothingMode = SmoothingMode.HighQuality;
-                        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                        g.DrawImage(src, 0, 0, sz, sz);
-                        bmp.Save(ms, ImageFormat.Png);
-                        frames.Add(ms.ToArray());
-                    }
-                }
-            }
-
-            using (FileStream fs = new FileStream(icoPath, FileMode.Create, FileAccess.Write))
-            using (BinaryWriter bw = new BinaryWriter(fs))
-            {
-                bw.Write((ushort)0);
-                bw.Write((ushort)1);
-                bw.Write((ushort)sizes.Length);
-
-                int offset = 6 + 16 * sizes.Length;
-                for (int i = 0; i < sizes.Length; i++)
-                {
-                    byte dim = sizes[i] >= 256 ? (byte)0 : (byte)sizes[i];
-                    bw.Write(dim);
-                    bw.Write(dim);
-                    bw.Write((byte)0);
-                    bw.Write((byte)0);
-                    bw.Write((ushort)1);
-                    bw.Write((ushort)32);
-                    bw.Write((uint)frames[i].Length);
-                    bw.Write((uint)offset);
-                    offset += frames[i].Length;
-                }
-
-                foreach (byte[] data in frames)
-                {
-                    bw.Write(data);
-                }
-            }
         }
     }
 }
