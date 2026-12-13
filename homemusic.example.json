@@ -1,0 +1,8 @@
+{
+  "serverDir": "D:\\HomeMusic",
+  "hubUrl": "http://localhost:8080/",
+  "dockerExe": "D:\\Docker\\Docker\\resources\\bin\\docker.exe",
+  "dockerDesktopExe": "D:\\Docker\\Docker\\Docker Desktop.exe",
+  "discordClientId": "",
+  "fallbackCoverUrl": "https://raw.githubusercontent.com/justman-1/HomeMusic-public/master/web/public/icons/icon-512.png"
+}

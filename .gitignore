@@ -1,0 +1,16 @@
+# Build and runtime outputs
+dist/
+build/
+_pkg/
+userdata/
+*.exe
+*.dll
+*.nupkg
+*.zip
+*.ico
+*.log
+
+# Local configuration and secrets
+.env
+homemusic.json
+discord_client_id.txt
