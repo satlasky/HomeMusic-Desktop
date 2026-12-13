@@ -907,11 +907,21 @@ namespace HomeMusicSetup
                         File.Copy(srcCs, Path.Combine(desktopAppDir, "HomeMusicApp.cs"), true);
                     }
 
-                    // Generate homemusic.ico from server's official PNG
+                    // Copy icon from archive/repo or generate homemusic.ico from PNG
                     string icoDst = Path.Combine(desktopAppDir, "homemusic.ico");
                     string icoRootDst = Path.Combine(serverDir, "homemusic.ico");
-                    string iconPng = Path.Combine(serverDir, @"web\public\icons\icon-512.png");
-                    if (File.Exists(iconPng))
+                    string payloadIco = Path.Combine(payloadDir, "homemusic.ico");
+                    if (!File.Exists(payloadIco)) payloadIco = Path.Combine(payloadDir, @"assets\homemusic.ico");
+                    string payloadPng = Path.Combine(payloadDir, @"assets\homemusic.png");
+                    if (!File.Exists(payloadPng)) payloadPng = Path.Combine(payloadDir, "homemusic.png");
+                    string iconPng = File.Exists(payloadPng) ? payloadPng : Path.Combine(serverDir, @"web\public\icons\icon-512.png");
+                    if (File.Exists(payloadIco))
+                    {
+                        File.Copy(payloadIco, icoDst, true);
+                        File.Copy(icoDst, icoRootDst, true);
+                        AppendLog("Иконка скопирована: " + icoDst);
+                    }
+                    else if (File.Exists(iconPng))
                     {
                         CreateIcoFromPng(iconPng, icoDst);
                         File.Copy(icoDst, icoRootDst, true);

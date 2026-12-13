@@ -47,7 +47,9 @@ if (-not (Test-Path $coreDll) -or -not (Test-Path $wfDll) -or -not (Test-Path $l
 }
 
 $icoPath = Join-Path $OutputDir 'homemusic.ico'
-$pngPath = Join-Path $ServerDir 'web\public\icons\icon-512.png'
+$repoIco = Join-Path $repoRoot 'assets\homemusic.ico'
+$repoPng = Join-Path $repoRoot 'assets\homemusic.png'
+$pngPath = if (Test-Path $repoPng) { $repoPng } else { Join-Path $ServerDir 'web\public\icons\icon-512.png' }
 $dockerCmd = Get-Command docker -ErrorAction SilentlyContinue
 if (-not $dockerCmd -and (Test-Path 'D:\Docker\Docker\resources\bin\docker.exe')) {
     $dockerExe = 'D:\Docker\Docker\resources\bin\docker.exe'
@@ -57,15 +59,20 @@ if (-not $dockerCmd -and (Test-Path 'D:\Docker\Docker\resources\bin\docker.exe')
     $dockerExe = $null
 }
 
-if (-not $SkipIcon -and -not (Test-Path $icoPath) -and (Test-Path $pngPath) -and $dockerExe) {
-    try {
-        & $dockerExe info *> $null
-        if ($LASTEXITCODE -eq 0) {
-            $iconSrcDir = Split-Path $pngPath -Parent
-            & $dockerExe run --rm -v "${iconSrcDir}:/src:ro" -v "${OutputDir}:/out" homemusic-hub:local `
-                python -c "from PIL import Image; Image.open('/src/icon-512.png').save('/out/homemusic.ico', format='ICO', sizes=[(256,256),(128,128),(64,64),(48,48),(32,32),(16,16)])" *> $null
+if (-not $SkipIcon -and -not (Test-Path $icoPath)) {
+    if (Test-Path $repoIco) {
+        Copy-Item $repoIco $icoPath -Force
+    } elseif ((Test-Path $pngPath) -and $dockerExe) {
+        try {
+            & $dockerExe info *> $null
+            if ($LASTEXITCODE -eq 0) {
+                $iconSrcDir = Split-Path $pngPath -Parent
+                $iconSrcName = Split-Path $pngPath -Leaf
+                & $dockerExe run --rm -v "${iconSrcDir}:/src:ro" -v "${OutputDir}:/out" homemusic-hub:local `
+                    python -c "from PIL import Image; Image.open('/src/$iconSrcName').save('/out/homemusic.ico', format='ICO', sizes=[(256,256),(128,128),(64,64),(48,48),(32,32),(16,16)])" *> $null
+            }
+        } catch {
         }
-    } catch {
     }
 }
 

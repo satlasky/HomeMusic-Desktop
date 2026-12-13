@@ -74,4 +74,4 @@ docker image prune -f
 
 ---
 
-> **Авторские права:** этот репозиторий содержит только оригинальную Windows-обёртку (`src/`), скрипты (`scripts/`) и документацию (`README.md`). Сервер, веб-интерфейс и Android-приложение относятся к проекту [justman-1/HomeMusic-public](https://github.com/justman-1/HomeMusic-public) и скачиваются оттуда при установке.
+> **Авторские права:** этот репозиторий содержит оригинальную Windows-обёртку (`src/`), скрипты (`scripts/`) и документацию (`README.md`). Сервер, логотип, веб-интерфейс и Android-приложение относятся к проекту [justman-1/HomeMusic-public](https://github.com/justman-1/HomeMusic-public).
