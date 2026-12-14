@@ -1865,7 +1865,7 @@ namespace HomeMusicSetup
 
             string cacheRoot = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                @"HomeMusicSetup\payload\v0.1.3");
+                @"HomeMusicSetup\payload\v0.1.4");
             if (HasLocalPayload(cacheRoot)) return cacheRoot;
 
             string tmpZip = Path.Combine(Path.GetTempPath(), "HomeMusic-Desktop-v0.1_" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".zip");
