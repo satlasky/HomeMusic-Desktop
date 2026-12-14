@@ -167,14 +167,13 @@ namespace HomeMusicApp
         public string CoverUrl;
         public double Position;
         public double Duration;
+        public double Volume = 1.0;
         public long CapturedAtMs;
     }
 
     public sealed class DiscordPresenceClient : IDisposable
     {
         private static readonly DateTime UnixEpoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        private const int MaxBurstPerWindow = 4;
-        private const double RateWindowSeconds = 20.0;
 
         private readonly string _clientId;
         private readonly string _fallbackCoverUrl;
@@ -188,7 +187,6 @@ namespace HomeMusicApp
         private readonly AutoResetEvent _signal = new AutoResetEvent(false);
         private readonly ConcurrentDictionary<string, string> _coverCache = new ConcurrentDictionary<string, string>();
         private readonly ConcurrentDictionary<string, byte> _coverInflight = new ConcurrentDictionary<string, byte>();
-        private readonly Queue<DateTime> _recentSends = new Queue<DateTime>();
         private readonly Thread _worker;
 
         public event Action<string, string> CoverResolved;
@@ -200,7 +198,6 @@ namespace HomeMusicApp
 
         private string _waitCoverKey = "";
         private DateTime _waitCoverUntilUtc = DateTime.MinValue;
-        private DateTime _nextThrottleRetryUtc = DateTime.MinValue;
 
         private bool _lastSentActive;
         private string _lastSentTitle = "";
@@ -595,28 +592,18 @@ namespace HomeMusicApp
             return null;
         }
 
-        private int GetRateThrottleWaitMs()
+        public void PreloadCovers(IEnumerable<PlaybackSnapshot> upcoming)
         {
-            DateTime now = DateTime.UtcNow;
-            while (_recentSends.Count > 0 && (now - _recentSends.Peek()).TotalSeconds >= RateWindowSeconds)
+            if (_disposed || upcoming == null) return;
+            foreach (PlaybackSnapshot item in upcoming)
             {
-                _recentSends.Dequeue();
+                if (item == null || IsPublicHttpUrl(item.CoverUrl)) continue;
+                EnsureCoverLookup(item.TrackRef, item.Artist, item.Title, item.Album);
             }
-            if (_recentSends.Count < MaxBurstPerWindow) return 0;
-
-            DateTime unlockUtc = _recentSends.Peek().AddSeconds(RateWindowSeconds + 0.15);
-            int ms = (int)Math.Ceiling((unlockUtc - now).TotalMilliseconds);
-            return ms > 0 ? ms : 0;
         }
 
         private void RecordRpcSend()
         {
-            DateTime now = DateTime.UtcNow;
-            while (_recentSends.Count > 0 && (now - _recentSends.Peek()).TotalSeconds >= RateWindowSeconds)
-            {
-                _recentSends.Dequeue();
-            }
-            _recentSends.Enqueue(now);
         }
 
         private void WorkerLoop()
@@ -627,11 +614,7 @@ namespace HomeMusicApp
                 DateTime now = DateTime.UtcNow;
                 if (_waitCoverUntilUtc > now)
                 {
-                    waitMs = Math.Min(waitMs, Math.Max(20, (int)Math.Ceiling((_waitCoverUntilUtc - now).TotalMilliseconds)));
-                }
-                if (_nextThrottleRetryUtc > now)
-                {
-                    waitMs = Math.Min(waitMs, Math.Max(20, (int)Math.Ceiling((_nextThrottleRetryUtc - now).TotalMilliseconds)));
+                    waitMs = Math.Min(waitMs, Math.Max(15, (int)Math.Ceiling((_waitCoverUntilUtc - now).TotalMilliseconds)));
                 }
                 _signal.WaitOne(waitMs);
                 if (_disposed) break;
@@ -676,23 +659,7 @@ namespace HomeMusicApp
             {
                 _waitCoverKey = "";
                 _waitCoverUntilUtc = DateTime.MinValue;
-                if (!_lastSentActive)
-                {
-                    _nextThrottleRetryUtc = DateTime.MinValue;
-                    return;
-                }
-
-                int throttleMs = GetRateThrottleWaitMs();
-                if (throttleMs > 0)
-                {
-                    if (_nextThrottleRetryUtc <= DateTime.UtcNow)
-                    {
-                        Log(string.Format("THROTTLE_WAIT ({0}ms) action=CLEAR", throttleMs));
-                    }
-                    _nextThrottleRetryUtc = DateTime.UtcNow.AddMilliseconds(throttleMs);
-                    return;
-                }
-                _nextThrottleRetryUtc = DateTime.MinValue;
+                if (!_lastSentActive) return;
                 SendClear();
                 return;
             }
@@ -708,7 +675,7 @@ namespace HomeMusicApp
             if (coverKey != _waitCoverKey)
             {
                 _waitCoverKey = coverKey;
-                _waitCoverUntilUtc = lookupPending ? DateTime.UtcNow.AddMilliseconds(950) : DateTime.MinValue;
+                _waitCoverUntilUtc = lookupPending ? DateTime.UtcNow.AddMilliseconds(280) : DateTime.MinValue;
             }
             if (lookupPending && DateTime.UtcNow < _waitCoverUntilUtc)
             {
@@ -747,23 +714,7 @@ namespace HomeMusicApp
                 || (endSec > 0 && _lastSentEndSec == 0)
                 || Math.Abs(endSec - _lastSentEndSec) > 4;
 
-            if (!changed)
-            {
-                _nextThrottleRetryUtc = DateTime.MinValue;
-                return;
-            }
-
-            int waitThrottleMs = GetRateThrottleWaitMs();
-            if (waitThrottleMs > 0)
-            {
-                if (_nextThrottleRetryUtc <= DateTime.UtcNow)
-                {
-                    Log(string.Format("THROTTLE_WAIT ({0}ms) title={1}", waitThrottleMs, title));
-                }
-                _nextThrottleRetryUtc = DateTime.UtcNow.AddMilliseconds(waitThrottleMs);
-                return;
-            }
-            _nextThrottleRetryUtc = DateTime.MinValue;
+            if (!changed) return;
 
             SendPlayingActivity(title, artist, album, cover, startSec, endSec, snap.Position, durSec);
         }
@@ -989,23 +940,29 @@ namespace HomeMusicApp
         private bool _playing;
         private double _pos;
         private double _dur;
+        private double _volume = 1.0;
+        private double _prevNonZeroVolume = 0.7;
         private DateTime _capturedUtc = DateTime.MinValue;
+        private DateTime _lastVolSendUtc = DateTime.MinValue;
         private bool _topMostPinned = true;
 
         private bool _dragging;
+        private bool _draggingVolume;
         private Point _dragStartMouse;
         private Point _dragStartForm;
         private string _hoverId = "";
         private string _lastTipId = "";
 
         private readonly Rectangle _rcCover = new Rectangle(12, 12, 66, 66);
-        private readonly Rectangle _rcPin = new Rectangle(314, 8, 22, 22);
-        private readonly Rectangle _rcExpand = new Rectangle(338, 8, 22, 22);
-        private readonly Rectangle _rcHide = new Rectangle(362, 8, 22, 22);
-        private readonly Rectangle _rcPrev = new Rectangle(268, 44, 34, 34);
-        private readonly Rectangle _rcPlay = new Rectangle(306, 40, 42, 42);
-        private readonly Rectangle _rcNext = new Rectangle(352, 44, 34, 34);
-        private readonly Rectangle _rcProgress = new Rectangle(0, 88, 392, 10);
+        private readonly Rectangle _rcPin = new Rectangle(328, 8, 22, 22);
+        private readonly Rectangle _rcExpand = new Rectangle(354, 8, 22, 22);
+        private readonly Rectangle _rcHide = new Rectangle(380, 8, 22, 22);
+        private readonly Rectangle _rcPrev = new Rectangle(282, 41, 34, 34);
+        private readonly Rectangle _rcPlay = new Rectangle(320, 37, 42, 42);
+        private readonly Rectangle _rcNext = new Rectangle(366, 41, 34, 34);
+        private readonly Rectangle _rcVolIcon = new Rectangle(12, 83, 22, 20);
+        private readonly Rectangle _rcVolTrack = new Rectangle(38, 83, 322, 20);
+        private readonly Rectangle _rcProgress = new Rectangle(0, 106, 412, 8);
 
         public event Action<string, double> CommandRequested;
         public event Action ExpandRequested;
@@ -1019,8 +976,8 @@ namespace HomeMusicApp
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             TopMost = true;
-            Width = 392;
-            Height = 98;
+            Width = 412;
+            Height = 114;
             BackColor = Color.FromArgb(17, 24, 20);
             Text = "HomeMusic Mini";
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
@@ -1119,6 +1076,11 @@ namespace HomeMusicApp
             _rawCoverUrl = _hasTrack ? (snap.CoverUrl ?? "") : "";
             _pos = Math.Max(0.0, snap.Position);
             _dur = Math.Max(0.0, snap.Duration);
+            if (!_draggingVolume && snap.Volume >= 0.0 && snap.Volume <= 1.0)
+            {
+                _volume = snap.Volume;
+                if (_volume > 0.02) _prevNonZeroVolume = _volume;
+            }
             _capturedUtc = DateTime.UtcNow;
             _trackKey = DiscordPresenceClient.GetCoverCacheKey(snap.TrackRef, snap.Artist, snap.Title, snap.Album);
 
@@ -1291,13 +1253,48 @@ namespace HomeMusicApp
             if (_rcPrev.Contains(pt)) return "prev";
             if (_rcPlay.Contains(pt)) return "play";
             if (_rcNext.Contains(pt)) return "next";
+            if (_rcVolIcon.Contains(pt)) return "mute";
+            if (_rcVolTrack.Contains(pt)) return "volume";
             if (_hasTrack && _dur > 0 && _rcProgress.Contains(pt)) return "progress";
             return "";
+        }
+
+        private void ApplyVolumeFromX(int x, bool forceSend)
+        {
+            int trackStart = _rcVolTrack.X + 4;
+            int trackLen = Math.Max(1, _rcVolTrack.Width - 8);
+            double v = Math.Max(0.0, Math.Min(1.0, (double)(x - trackStart) / trackLen));
+            _volume = Math.Round(v, 2);
+            if (_volume > 0.02) _prevNonZeroVolume = _volume;
+            Invalidate();
+            DateTime now = DateTime.UtcNow;
+            if (forceSend || (now - _lastVolSendUtc).TotalMilliseconds >= 35)
+            {
+                _lastVolSendUtc = now;
+                Action<string, double> cmd = CommandRequested;
+                if (cmd != null) cmd("volume", _volume);
+            }
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            double delta = e.Delta > 0 ? 0.05 : -0.05;
+            _volume = Math.Round(Math.Max(0.0, Math.Min(1.0, _volume + delta)), 2);
+            if (_volume > 0.02) _prevNonZeroVolume = _volume;
+            Invalidate();
+            Action<string, double> cmd = CommandRequested;
+            if (cmd != null) cmd("volume", _volume);
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            if (_draggingVolume)
+            {
+                ApplyVolumeFromX(e.X, false);
+                return;
+            }
             if (_dragging)
             {
                 Point cur = Cursor.Position;
@@ -1319,10 +1316,12 @@ namespace HomeMusicApp
                 string tip = "";
                 if (hit == "pin") tip = _topMostPinned ? "Открепить поверх окон" : "Закрепить поверх всех окон";
                 else if (hit == "expand") tip = "Развернуть HomeMusic";
-                else if (hit == "hide") tip = "Свернуть в трей";
+                else if (hit == "hide") tip = "Скрыть в трей";
                 else if (hit == "prev") tip = "Предыдущий трек (Ctrl+Alt+Влево)";
                 else if (hit == "play") tip = _playing ? "Пауза" : "Воспроизвести";
                 else if (hit == "next") tip = "Следующий трек (Ctrl+Alt+Вправо)";
+                else if (hit == "mute") tip = _volume <= 0.005 ? "Включить звук" : "Выключить звук";
+                else if (hit == "volume") tip = string.Format("Громкость: {0}% (колёсико мыши тоже работает)", (int)Math.Round(_volume * 100));
                 else if (hit == "progress") tip = "Перемотать трек";
                 _toolTip.SetToolTip(this, tip);
             }
@@ -1377,6 +1376,26 @@ namespace HomeMusicApp
                     Action<string, double> cmd = CommandRequested;
                     if (cmd != null) cmd("next", 0);
                 }
+                else if (hit == "mute")
+                {
+                    if (_volume <= 0.01)
+                    {
+                        _volume = _prevNonZeroVolume > 0.05 ? _prevNonZeroVolume : 0.7;
+                    }
+                    else
+                    {
+                        _prevNonZeroVolume = _volume;
+                        _volume = 0.0;
+                    }
+                    Invalidate();
+                    Action<string, double> cmd = CommandRequested;
+                    if (cmd != null) cmd("volume", _volume);
+                }
+                else if (hit == "volume")
+                {
+                    _draggingVolume = true;
+                    ApplyVolumeFromX(e.X, true);
+                }
                 else if (hit == "progress" && _dur > 0)
                 {
                     double frac = Math.Max(0.0, Math.Min(1.0, (double)e.X / Math.Max(1, Width)));
@@ -1398,6 +1417,11 @@ namespace HomeMusicApp
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            if (_draggingVolume)
+            {
+                _draggingVolume = false;
+                ApplyVolumeFromX(e.X, true);
+            }
             if (_dragging)
             {
                 _dragging = false;
@@ -1458,9 +1482,9 @@ namespace HomeMusicApp
             }
 
             // Track text & time
-            Rectangle rcTitle = new Rectangle(88, 14, 218, 22);
-            Rectangle rcArtist = new Rectangle(88, 37, 174, 18);
-            Rectangle rcTime = new Rectangle(88, 59, 174, 16);
+            Rectangle rcTitle = new Rectangle(88, 12, 232, 22);
+            Rectangle rcArtist = new Rectangle(88, 35, 186, 18);
+            Rectangle rcTime = new Rectangle(88, 56, 186, 16);
             StringFormat sf = new StringFormat();
             sf.Trimming = StringTrimming.EllipsisCharacter;
             sf.FormatFlags = StringFormatFlags.NoWrap;
@@ -1512,6 +1536,53 @@ namespace HomeMusicApp
             if (_playing) DrawPauseIcon(g, _rcPlay, playFg);
             else DrawPlayIcon(g, _rcPlay, playFg);
 
+            // Volume bar row
+            DrawHoverCircle(g, _rcVolIcon, _hoverId == "mute", Color.FromArgb(24, 255, 255, 255));
+            DrawVolumeIcon(g, _rcVolIcon, _volume <= 0.005, _hoverId == "mute" ? Color.White : Color.FromArgb(175, 190, 182));
+
+            int vtX = _rcVolTrack.X + 4;
+            int vtW = _rcVolTrack.Width - 8;
+            int vtY = _rcVolTrack.Y + (_rcVolTrack.Height / 2) - 2;
+            using (GraphicsPath vBgPath = RoundedRect(new Rectangle(vtX, vtY, vtW, 4), 2))
+            using (SolidBrush vbBg = new SolidBrush(Color.FromArgb(46, 255, 255, 255)))
+            {
+                g.FillPath(vbBg, vBgPath);
+            }
+            int vFillW = (int)Math.Round(vtW * Math.Max(0.0, Math.Min(1.0, _volume)));
+            if (vFillW > 0)
+            {
+                Color vCol = (_hoverId == "volume" || _draggingVolume) ? Color.FromArgb(34, 214, 98) : Color.FromArgb(29, 185, 84);
+                using (SolidBrush vbFill = new SolidBrush(vCol))
+                {
+                    if (vFillW >= 4)
+                    {
+                        using (GraphicsPath vFillPath = RoundedRect(new Rectangle(vtX, vtY, vFillW, 4), 2))
+                        {
+                            g.FillPath(vbFill, vFillPath);
+                        }
+                    }
+                    else
+                    {
+                        g.FillRectangle(vbFill, vtX, vtY, vFillW, 4);
+                    }
+                }
+            }
+            if (_hoverId == "volume" || _draggingVolume)
+            {
+                float knobX = vtX + vFillW;
+                float knobY = vtY + 2f;
+                using (SolidBrush kb = new SolidBrush(Color.White))
+                {
+                    g.FillEllipse(kb, knobX - 5f, knobY - 5f, 10f, 10f);
+                }
+            }
+            using (Font fVol = new Font("Segoe UI", 8f, FontStyle.Regular))
+            using (SolidBrush bVolTxt = new SolidBrush(Color.FromArgb(148, 164, 155)))
+            {
+                string pctTxt = string.Format("{0}%", (int)Math.Round(_volume * 100));
+                g.DrawString(pctTxt, fVol, bVolTxt, new Rectangle(366, 84, 38, 18));
+            }
+
             // Bottom progress bar
             int barH = _hoverId == "progress" ? 6 : 4;
             int barY = Height - barH;
@@ -1529,6 +1600,38 @@ namespace HomeMusicApp
                     {
                         g.FillRectangle(fill, 0, barY, fw, barH);
                     }
+                }
+            }
+        }
+
+        private static void DrawVolumeIcon(Graphics g, Rectangle rc, bool muted, Color c)
+        {
+            float cx = rc.X + rc.Width / 2f;
+            float cy = rc.Y + rc.Height / 2f;
+            using (SolidBrush b = new SolidBrush(c))
+            using (Pen p = new Pen(c, 1.5f))
+            {
+                p.StartCap = LineCap.Round;
+                p.EndCap = LineCap.Round;
+                PointF[] spk = new PointF[]
+                {
+                    new PointF(cx - 6f, cy - 2.5f),
+                    new PointF(cx - 3f, cy - 2.5f),
+                    new PointF(cx + 0.5f, cy - 5.5f),
+                    new PointF(cx + 0.5f, cy + 5.5f),
+                    new PointF(cx - 3f, cy + 2.5f),
+                    new PointF(cx - 6f, cy + 2.5f)
+                };
+                g.FillPolygon(b, spk);
+                if (muted)
+                {
+                    g.DrawLine(p, cx + 3f, cy - 2.5f, cx + 7f, cy + 2.5f);
+                    g.DrawLine(p, cx + 7f, cy - 2.5f, cx + 3f, cy + 2.5f);
+                }
+                else
+                {
+                    g.DrawArc(p, cx - 1f, cy - 3.5f, 5.5f, 7f, -55, 110);
+                    g.DrawArc(p, cx + 0.5f, cy - 5.5f, 7.5f, 11f, -55, 110);
                 }
             }
         }
@@ -1741,8 +1844,18 @@ namespace HomeMusicApp
     return !!(url && /^https?:\/\/(?!localhost\b|127\.0\.0\.1\b)/i.test(url));
   }
 
-  function findSessionTrack(metaTitle, metaArtist) {
+  function isUiPlayingOrLoading() {
     try {
+      var region = document.querySelector('[role=""region""][aria-label=""Прослушивание""]');
+      if (region && region.querySelector('button[aria-label=""Пауза""]')) return true;
+      if (!region && document.querySelector('button[aria-label=""Пауза""]')) return true;
+    } catch (e) {}
+    return false;
+  }
+
+  function findSessionInfo(metaTitle, metaArtist) {
+    try {
+      var best = null;
       var byTitle = null;
       var fallback = null;
       for (var i = 0; i < localStorage.length; i++) {
@@ -1754,14 +1867,46 @@ namespace HomeMusicApp
         if (!s || !Array.isArray(s.queue) || typeof s.index !== 'number') continue;
         var t = s.queue[s.index];
         if (!t || !t.title) continue;
-        if (metaTitle && t.title === metaTitle && (!metaArtist || t.artist === metaArtist)) return t;
-        if (metaTitle && t.title === metaTitle && !byTitle) byTitle = t;
-        if (!fallback) fallback = t;
+        var res = { track: t, session: s };
+        if (metaTitle && t.title === metaTitle && (!metaArtist || t.artist === metaArtist)) { best = res; break; }
+        if (metaTitle && t.title === metaTitle && !byTitle) byTitle = res;
+        if (!fallback) fallback = res;
       }
-      return byTitle || fallback;
+      return best || byTitle || fallback;
     } catch (e) {
       return null;
     }
+  }
+
+  function collectUpcoming(sessionObj) {
+    var list = [];
+    if (!sessionObj || !Array.isArray(sessionObj.queue) || typeof sessionObj.index !== 'number') return list;
+    var offsets = [1, 2, -1];
+    for (var i = 0; i < offsets.length; i++) {
+      var idx = sessionObj.index + offsets[i];
+      if (idx >= 0 && idx < sessionObj.queue.length) {
+        var nt = sessionObj.queue[idx];
+        if (nt && nt.title) {
+          list.push({
+            ref: nt.ref ? String(nt.ref) : '',
+            title: nt.title || '',
+            artist: nt.artist || '',
+            album: nt.album || '',
+            cover: (nt.cover_url || nt.cover_small_url || '')
+          });
+        }
+      }
+    }
+    return list;
+  }
+
+  function getSavedVolume() {
+    try {
+      if (activeAudio && typeof activeAudio.volume === 'number') return activeAudio.volume;
+      var v = parseFloat(localStorage.getItem('hm-listen-volume'));
+      if (isFinite(v) && v >= 0 && v <= 1) return v;
+    } catch (e) {}
+    return 1.0;
   }
 
   function maybeFetchLocalCover(url) {
@@ -1796,7 +1941,8 @@ namespace HomeMusicApp
       var msMeta = (navigator.mediaSession && navigator.mediaSession.metadata) ? navigator.mediaSession.metadata : null;
       var metaTitle = msMeta && msMeta.title ? msMeta.title : '';
       var metaArtist = msMeta && msMeta.artist ? msMeta.artist : '';
-      var t = findSessionTrack(metaTitle, metaArtist);
+      var found = findSessionInfo(metaTitle, metaArtist);
+      var t = found ? found.track : null;
 
       var title = metaTitle || (t ? t.title : '');
       var artist = metaArtist || (t ? t.artist : '');
@@ -1809,14 +1955,9 @@ namespace HomeMusicApp
 
       var hasAudio = !!(activeAudio && (activeAudio.currentSrc || activeAudio.src));
       var ended = !!(activeAudio && activeAudio.ended);
-      var hasTrack = !!(hasAudio && !ended && title);
-      var playing = !!(hasTrack && !activeAudio.paused);
-
-      // While resolving/buffering a brand-new src (readyState < 2, paused === false), wait for 'playing'/'canplay' so
-      // position (pendingSeek), duration, and the start clock match real audio and rapid skips waste zero RPC quota.
-      if (playing && activeAudio.readyState < 2 && !(activeAudio.currentTime > 0)) {
-        return;
-      }
+      var uiPlaying = isUiPlayingOrLoading();
+      var hasTrack = !!((hasAudio || uiPlaying) && !ended && title);
+      var playing = !!(hasTrack && ((activeAudio && !activeAudio.paused) || uiPlaying));
 
       if (hasTrack && cover && !isPublicCover(cover)) {
         maybeFetchLocalCover(cover);
@@ -1826,10 +1967,11 @@ namespace HomeMusicApp
       var dur = (hasAudio && Number.isFinite(activeAudio.duration) && activeAudio.duration > 0)
         ? activeAudio.duration
         : (t && Number.isFinite(t.duration_s) && t.duration_s > 0 ? t.duration_s : 0);
+      var vol = getSavedVolume();
 
       var now = Date.now();
       var startEst = Math.round((now - pos * 1000) / 1000);
-      var stateKey = [hasTrack ? 1 : 0, playing ? 1 : 0, ref, title, artist, album, cover, Math.round(dur)].join('|');
+      var stateKey = [hasTrack ? 1 : 0, playing ? 1 : 0, ref, title, artist, album, cover, Math.round(dur), Math.round(vol * 100)].join('|');
       var drift = playing && lastStartEst > 0 ? Math.abs(startEst - lastStartEst) : 0;
 
       if (!force && stateKey === lastKey && drift < 3) return;
@@ -1847,7 +1989,9 @@ namespace HomeMusicApp
         cover: cover || '',
         position: pos,
         duration: dur,
-        capturedAtMs: now
+        volume: vol,
+        capturedAtMs: now,
+        preload: found ? collectUpcoming(found.session) : []
       }));
     } catch (e) {}
   }
@@ -2012,6 +2156,25 @@ namespace HomeMusicApp
         if (sec < 0) sec = 0;
         if (sec > dur - 0.15) sec = Math.max(0, dur - 0.15);
         activeAudio.currentTime = sec;
+      } else if (action === 'volume') {
+        var vol = Number(arg);
+        if (!isFinite(vol)) return;
+        if (vol < 0) vol = 0;
+        if (vol > 1) vol = 1;
+        var pct = String(Math.round(vol * 100));
+        var volInput = document.querySelector('input[aria-label=""Громкость""]');
+        if (volInput) {
+          var nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value');
+          if (nativeSetter && nativeSetter.set) nativeSetter.set.call(volInput, pct);
+          else volInput.value = pct;
+          if (volInput._valueTracker) volInput._valueTracker.setValue('');
+          volInput.dispatchEvent(new Event('input', { bubbles: true }));
+          volInput.dispatchEvent(new Event('change', { bubbles: true }));
+        } else {
+          if (activeAudio) activeAudio.volume = vol;
+          try { localStorage.setItem('hm-listen-volume', String(vol)); } catch (e) {}
+        }
+        scheduleEmit(false, 10);
       }
     } catch (e) {}
   };
@@ -2059,10 +2222,11 @@ namespace HomeMusicApp
     ['play', 'playing', 'seeked'].forEach(function(ev) {
       a.addEventListener(ev, function() {
         if (pauseTimer) { clearTimeout(pauseTimer); pauseTimer = 0; }
-        if (!a.paused && (a.readyState >= 2 || a.currentTime > 0)) {
-          scheduleEmit(true, 10);
-        }
+        scheduleEmit(true, 0);
       });
+    });
+    a.addEventListener('volumechange', function() {
+      scheduleEmit(false, 25);
     });
     ['pause', 'ended', 'emptied'].forEach(function(ev) {
       a.addEventListener(ev, function() {
@@ -2070,8 +2234,9 @@ namespace HomeMusicApp
         if (pauseTimer) clearTimeout(pauseTimer);
         pauseTimer = setTimeout(function() {
           pauseTimer = 0;
+          if (ev !== 'ended' && isUiPlayingOrLoading()) return;
           emitState(true);
-        }, 40);
+        }, 120);
       });
     });
   }
@@ -2104,9 +2269,7 @@ namespace HomeMusicApp
           set: function(val) {
             desc.set.call(this, val);
             if (pauseTimer) { clearTimeout(pauseTimer); pauseTimer = 0; }
-            if (activeAudio && !activeAudio.paused && (activeAudio.readyState >= 2 || activeAudio.currentTime > 0)) {
-              scheduleEmit(true, 10);
-            }
+            scheduleEmit(true, 0);
           },
           configurable: true
         });
@@ -2141,6 +2304,7 @@ namespace HomeMusicApp
         private bool _startingServer;
         private bool _allowExit;
         private bool _shuttingDown;
+        private bool _restoring;
         private bool _mediaHotkeysRegistered;
         private bool _globalHotkeysRegistered;
         private FormWindowState _lastNonMinimizedState = FormWindowState.Normal;
@@ -2412,21 +2576,29 @@ namespace HomeMusicApp
         private void RestoreFromTray()
         {
             if (_shuttingDown) return;
-            if (_miniPlayer != null && _miniPlayer.Visible) _miniPlayer.Hide();
-            ShowInTaskbar = true;
-            if (!Visible) Show();
-            if (WindowState == FormWindowState.Minimized)
-            {
-                WindowState = _lastNonMinimizedState;
-            }
-            Activate();
+            _restoring = true;
             try
             {
-                NativeMethods.ShowWindow(Handle, _lastNonMinimizedState == FormWindowState.Maximized ? 3 : 9);
-                NativeMethods.SetForegroundWindow(Handle);
+                if (_miniPlayer != null && _miniPlayer.Visible) _miniPlayer.Hide();
+                if (WindowState == FormWindowState.Minimized)
+                {
+                    WindowState = _lastNonMinimizedState;
+                }
+                ShowInTaskbar = true;
+                if (!Visible) Show();
+                Activate();
+                try
+                {
+                    NativeMethods.ShowWindow(Handle, _lastNonMinimizedState == FormWindowState.Maximized ? 3 : 9);
+                    NativeMethods.SetForegroundWindow(Handle);
+                }
+                catch
+                {
+                }
             }
-            catch
+            finally
             {
+                _restoring = false;
             }
         }
 
@@ -2438,9 +2610,10 @@ namespace HomeMusicApp
 
         private void MainForm_Resize(object sender, EventArgs e)
         {
+            if (_restoring) return;
             if (WindowState == FormWindowState.Minimized)
             {
-                HideToTray();
+                OpenMiniPlayer();
             }
             else if (Visible)
             {
@@ -2675,12 +2848,35 @@ namespace HomeMusicApp
                         snap.CoverUrl = obj.ContainsKey("cover") ? (obj["cover"] as string ?? "") : "";
                         snap.Position = obj.ContainsKey("position") && obj["position"] != null ? Convert.ToDouble(obj["position"]) : 0.0;
                         snap.Duration = obj.ContainsKey("duration") && obj["duration"] != null ? Convert.ToDouble(obj["duration"]) : 0.0;
+                        snap.Volume = obj.ContainsKey("volume") && obj["volume"] != null ? Convert.ToDouble(obj["volume"]) : 1.0;
                         snap.CapturedAtMs = obj.ContainsKey("capturedAtMs") && obj["capturedAtMs"] != null ? Convert.ToInt64(obj["capturedAtMs"]) : 0;
 
                         UpdateTrayUi(snap);
                         SetMediaHotkeysActive(snap.HasTrack);
                         _discord.UpdatePlayback(snap);
                         _miniPlayer.UpdateState(snap, _discord.PeekResolvedCover(snap));
+
+                        if (obj.ContainsKey("preload"))
+                        {
+                            object[] preloadArr = obj["preload"] as object[];
+                            if (preloadArr != null && preloadArr.Length > 0)
+                            {
+                                List<PlaybackSnapshot> upcoming = new List<PlaybackSnapshot>();
+                                foreach (object pItem in preloadArr)
+                                {
+                                    Dictionary<string, object> pd = pItem as Dictionary<string, object>;
+                                    if (pd == null) continue;
+                                    PlaybackSnapshot ps = new PlaybackSnapshot();
+                                    ps.TrackRef = pd.ContainsKey("ref") ? (pd["ref"] as string ?? "") : "";
+                                    ps.Title = pd.ContainsKey("title") ? (pd["title"] as string ?? "") : "";
+                                    ps.Artist = pd.ContainsKey("artist") ? (pd["artist"] as string ?? "") : "";
+                                    ps.Album = pd.ContainsKey("album") ? (pd["album"] as string ?? "") : "";
+                                    ps.CoverUrl = pd.ContainsKey("cover") ? (pd["cover"] as string ?? "") : "";
+                                    upcoming.Add(ps);
+                                }
+                                _discord.PreloadCovers(upcoming);
+                            }
+                        }
                     }
                 }
             }
